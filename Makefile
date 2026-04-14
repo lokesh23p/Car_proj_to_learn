@@ -1,7 +1,7 @@
 # AutoDiag — top-level developer Makefile
 # Targets: setup | dev | test | lint | docker-up | docker-down
 
-.PHONY: help setup setup-backend setup-client dev dev-backend dev-client \
+.PHONY: help setup setup-backend setup-client purge-gpl dev dev-backend dev-client \
         test test-backend test-client lint lint-backend lint-client \
         docker-up docker-down clean
 
@@ -25,7 +25,17 @@ setup-backend:
 	cd backend && $(PYTHON) -m venv .venv && \
 	. .venv/bin/activate && \
 	$(PIP) install --upgrade pip && \
-	$(PIP) install -e ".[dev]"
+	$(PIP) install -e ".[dev]" && \
+	$(PIP) uninstall -y ir_datasets warc3-wet warc3-wet-clueweb09 \
+	    trec-car-tools unlzw3 zlib-state inscriptis || true
+
+# Strips GPL-2.0 transitive deps pulled in by FlagEmbedding→ir_datasets.
+# FlagEmbedding inference does not touch ir_datasets; the purge is safe.
+# Re-run after any backend dependency upgrade.
+purge-gpl:
+	cd backend && . .venv/bin/activate && \
+	$(PIP) uninstall -y ir_datasets warc3-wet warc3-wet-clueweb09 \
+	    trec-car-tools unlzw3 zlib-state inscriptis || true
 
 setup-client:
 	cd client && $(NPM) install

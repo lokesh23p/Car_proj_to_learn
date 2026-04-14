@@ -13,8 +13,8 @@ export function use3DCommands(): void {
   const consume = useSceneStore((s) => s.consumeCommand);
   const applyHighlights = useSceneStore((s) => s.applyHighlights);
   const clearHighlights = useSceneStore((s) => s.clearHighlights);
-  const setFocus = useSceneStore((s) => s.setFocus);
-  const setExplode = useSceneStore((s) => s.setExplode);
+  const focusPart = useSceneStore((s) => s.focusPart);
+  const setExplodedStep = useSceneStore((s) => s.setExplodedStep);
 
   useEffect(() => {
     if (queue.length === 0) return;
@@ -29,13 +29,12 @@ export function use3DCommands(): void {
       }
       case "focus_part": {
         const { part_uid, zoom_level, animate } = cmd.params;
-        setFocus({ partUid: part_uid, zoomLevel: zoom_level, animate });
+        focusPart(part_uid, zoom_level, animate);
         break;
       }
       case "explode_to_part": {
         const { up_to_step } = cmd.params;
-        // Map step index to a 0..1 explode amount; tune per disassembly_sequences.json
-        setExplode(Math.min(1, up_to_step / 10), up_to_step);
+        setExplodedStep(up_to_step > 0 ? up_to_step : null);
         break;
       }
       case "clear_highlights": {
@@ -43,5 +42,5 @@ export function use3DCommands(): void {
         break;
       }
     }
-  }, [queue, consume, applyHighlights, clearHighlights, setFocus, setExplode]);
+  }, [queue, consume, applyHighlights, clearHighlights, focusPart, setExplodedStep]);
 }

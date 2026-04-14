@@ -1,0 +1,39 @@
+{
+  "$schema": "https://autodiag.dev/schemas/vehicle-manifest.v1.json",
+  "schema_version": 1,
+  "default_asset": "generic_sedan",
+  "vehicles": [
+    {
+      "asset_id": "toyota_corolla_2020",
+      "make": "Toyota",
+      "model": "Corolla",
+      "year_range": [2019, 2023],
+      "generation": "E210",
+      "vin_patterns": ["^JTDB", "^JTDK", "^5YFS", "^2T1B"],
+      "vin_pattern_priority": 100,
+      "paths": {
+        "glb": "/assets/vehicles/toyota_corolla_2020/vehicle.glb",
+        "vehicle_profile": "backend/vehicle_profiles/toyota_corolla_2020.yaml",
+        "dtc_mesh_map": "/assets/vehicles/toyota_corolla_2020/dtc_mesh_map.json",
+        "disassembly_sequences": "/assets/vehicles/toyota_corolla_2020/disassembly_sequences.json"
+      },
+      "preview_image": "/assets/vehicles/toyota_corolla_2020/preview.webp"
+    },
+    {
+      "asset_id": "generic_sedan",
+      "make": "Generic",
+      "model": "Sedan",
+      "year_range": [2010, 2030],
+      "generation": "fallback",
+      "vin_patterns": [".*"],
+      "vin_pattern_priority": 0,
+      "paths": {
+        "glb": "/assets/vehicles/generic_sedan/vehicle.glb",
+        "vehicle_profile": "backend/vehicle_profiles/generic_sedan.yaml",
+        "dtc_mesh_map": "/assets/vehicles/generic_sedan/dtc_mesh_map.json",
+        "disassembly_sequences": "/assets/vehicles/generic_sedan/disassembly_sequences.json"
+      },
+      "preview_image": "/assets/vehicles/generic_sedan/preview.webp"
+    }
+  ]
+}

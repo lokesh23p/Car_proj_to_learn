@@ -9,6 +9,13 @@ export const SEVERITY_COLORS: Record<HighlightSeverity, string> = {
   critical: "#ef4444",
 };
 
+/** Default pulse speeds (Hz multipliers) when the backend doesn't specify one. */
+export const SEVERITY_SPEED: Record<HighlightSeverity, number> = {
+  info: 1.0,
+  warning: 2.0,
+  critical: 4.0,
+};
+
 export interface PartEntry {
   partUid: string;
   displayName: string;
@@ -58,14 +65,23 @@ export type SceneCommand =
     };
 
 interface SceneState {
+  vehicleId: string | null;
   partRegistry: Map<string, PartEntry>;
   highlights: Map<string, HighlightEntry>;
+  selectedPartUid: string | null;
+  hoveredPartUid: string | null;
+  xrayMode: boolean;
   focusTarget: FocusTarget | null;
-  explodeAmount: number;
-  explodeStep: number;
+  /** Bumped every time `resetCamera` is called — CameraController watches this. */
+  cameraResetNonce: number;
+  explodedStep: number | null;
+  activeSequenceId: string | null;
   commandQueue: SceneCommand[];
 
+  setVehicleId: (id: string | null) => void;
   setPartRegistry: (registry: Map<string, PartEntry>) => void;
+  setXrayMode: (enabled: boolean) => void;
+  toggleXrayMode: () => void;
   queueCommand: (cmd: SceneCommand) => void;
   consumeCommand: () => SceneCommand | undefined;
   applyHighlights: (
@@ -73,21 +89,43 @@ interface SceneState {
     severity: HighlightSeverity,
     pulseSpeed: number,
   ) => void;
+  /** Convenience: pick the default pulse speed from SEVERITY_SPEED. */
+  highlightParts: (partUids: string[], severity: HighlightSeverity) => void;
   clearHighlights: () => void;
+  selectPart: (uid: string | null) => void;
+  setHoveredPart: (uid: string | null) => void;
   setFocus: (target: FocusTarget | null) => void;
-  setExplode: (amount: number, step?: number) => void;
+  /** Convenience: produces a fresh FocusTarget so listeners always re-fire. */
+  focusPart: (uid: string, zoomLevel?: number, animate?: boolean) => void;
+  resetCamera: () => void;
+  setActiveSequence: (sequenceId: string | null) => void;
+  setExplodedStep: (step: number | null, sequenceId?: string) => void;
+  nextExplodeStep: () => void;
+  prevExplodeStep: () => void;
+  resetExplode: () => void;
   reset: () => void;
 }
 
 export const useSceneStore = create<SceneState>((set, get) => ({
+  vehicleId: "toyota_corolla_2020",
   partRegistry: new Map(),
   highlights: new Map(),
+  selectedPartUid: null,
+  hoveredPartUid: null,
+  xrayMode: false,
   focusTarget: null,
-  explodeAmount: 0,
-  explodeStep: 0,
+  cameraResetNonce: 0,
+  explodedStep: null,
+  activeSequenceId: "spark_plug_cyl1",
   commandQueue: [],
 
+  setVehicleId: (id) => set({ vehicleId: id }),
+
   setPartRegistry: (registry) => set({ partRegistry: registry }),
+
+  setXrayMode: (enabled) => set({ xrayMode: enabled }),
+
+  toggleXrayMode: () => set((s) => ({ xrayMode: !s.xrayMode })),
 
   queueCommand: (cmd) => set((s) => ({ commandQueue: [...s.commandQueue, cmd] })),
 
@@ -109,23 +147,54 @@ export const useSceneStore = create<SceneState>((set, get) => ({
       return { highlights: next };
     }),
 
+  highlightParts: (partUids, severity) =>
+    get().applyHighlights(partUids, severity, SEVERITY_SPEED[severity]),
+
   clearHighlights: () => set({ highlights: new Map() }),
+
+  selectPart: (uid) => set({ selectedPartUid: uid }),
+
+  setHoveredPart: (uid) => set({ hoveredPartUid: uid }),
 
   setFocus: (target) => set({ focusTarget: target }),
 
-  setExplode: (amount, step) =>
+  focusPart: (uid, zoomLevel = 1.0, animate = true) =>
+    set({ focusTarget: { partUid: uid, zoomLevel, animate } }),
+
+  resetCamera: () => set((s) => ({ cameraResetNonce: s.cameraResetNonce + 1 })),
+
+  setActiveSequence: (sequenceId) => set({ activeSequenceId: sequenceId }),
+
+  setExplodedStep: (step, sequenceId) =>
     set((s) => ({
-      explodeAmount: Math.max(0, Math.min(1, amount)),
-      explodeStep: step ?? s.explodeStep,
+      explodedStep: step,
+      activeSequenceId: sequenceId ?? s.activeSequenceId,
     })),
+
+  nextExplodeStep: () =>
+    set((s) => ({ explodedStep: (s.explodedStep ?? 0) + 1 })),
+
+  prevExplodeStep: () =>
+    set((s) => {
+      const cur = s.explodedStep ?? 0;
+      const next = cur - 1;
+      return { explodedStep: next < 1 ? null : next };
+    }),
+
+  resetExplode: () => set({ explodedStep: null }),
 
   reset: () =>
     set({
+      vehicleId: null,
       partRegistry: new Map(),
       highlights: new Map(),
+      selectedPartUid: null,
+      hoveredPartUid: null,
+      xrayMode: false,
       focusTarget: null,
-      explodeAmount: 0,
-      explodeStep: 0,
+      cameraResetNonce: 0,
+      explodedStep: null,
+      activeSequenceId: null,
       commandQueue: [],
     }),
 }));

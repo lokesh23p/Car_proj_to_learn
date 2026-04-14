@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useSessionStore } from "@/store/sessionStore";
+import { XRayToggle } from "@/components/twin/XRayToggle";
 
 const VehicleScene = dynamic(
   () => import("@/components/twin/VehicleScene").then((m) => m.VehicleScene),
@@ -28,6 +29,9 @@ export default function Home() {
           AutoDiag · ws: <span className={statusColor}>{status}</span>
         </div>
         <div className="text-neutral-500">session: {sessionId}</div>
+      </div>
+      <div className="absolute right-4 top-4 z-10">
+        <XRayToggle />
       </div>
       <VehicleScene />
     </main>
