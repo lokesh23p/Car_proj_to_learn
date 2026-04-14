@@ -1,0 +1,110 @@
+# ── Secrets / local config ───────────────────────────────────
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+*.pem
+*.key
+secrets/
+
+# ── Python ───────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+.venv/
+venv/
+env/
+ENV/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+coverage.xml
+*.cover
+.hypothesis/
+
+# ── Jupyter / IPython ────────────────────────────────────────
+.ipynb_checkpoints
+profile_default/
+ipython_config.py
+
+# ── Node / Next.js ───────────────────────────────────────────
+node_modules/
+.pnp
+.pnp.js
+.npm
+.yarn/
+.pnpm-store/
+.next/
+out/
+.turbo/
+.vercel
+*.tsbuildinfo
+next-env.d.ts
+
+# ── Tauri / Rust ─────────────────────────────────────────────
+client/src-tauri/target/
+client/src-tauri/Cargo.lock
+**/*.rs.bk
+*.pdb
+client/src-tauri/gen/
+
+# ── Build artifacts ──────────────────────────────────────────
+*.log
+logs/
+*.pid
+*.seed
+*.pid.lock
+
+# ── 3D / Heavy assets (track via LFS if needed) ──────────────
+*.blend1
+*.blend@
+# Allow GLBs in client/public/assets, ignore staging
+assets/staging/
+assets/exports/
+
+# ── Models / Vector store / DB ───────────────────────────────
+backend/knowledge_base/qdrant_data/
+backend/knowledge_base/postgres_data/
+backend/knowledge_base/ollama_models/
+backend/knowledge_base/manuals/processed/
+*.sqlite
+*.sqlite3
+*.db
+
+# ── Editor / OS ──────────────────────────────────────────────
+.vscode/
+!.vscode/extensions.json
+!.vscode/settings.json.example
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ── Docker ───────────────────────────────────────────────────
+docker-compose.override.yml
