@@ -1,0 +1,410 @@
+"""Unit tests for backend.agents.diagnostic_agent — pipeline + confidence gate."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+from unittest.mock import AsyncMock
+
+import pytest
+
+from backend.adapters.llm_router import LLMResponse
+from backend.agents.diagnostic_agent import (
+    DIAGNOSTIC_PROMPT,
+    DiagnosticAgent,
+    GATE_AUTO,
+    GATE_HUMAN,
+    _extract_json_object,
+)
+from backend.agents.tools.dtc_resolver import DtcResolver, _default_assets_root
+from backend.core.state import empty_state
+
+
+# ── fixtures ─────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def assets_root() -> Path:
+    return _default_assets_root()
+
+
+@pytest.fixture
+def resolver(assets_root: Path) -> DtcResolver:
+    return DtcResolver(assets_root=assets_root)
+
+
+def _llm_returning_json(payload: dict[str, Any]) -> Any:
+    llm = AsyncMock()
+    llm.complete = AsyncMock(
+        return_value=LLMResponse(
+            text=json.dumps(payload), model="qwen-plus", provider="qwen_cloud"
+        )
+    )
+    return llm
+
+
+def _llm_returning_text(text: str) -> Any:
+    llm = AsyncMock()
+    llm.complete = AsyncMock(
+        return_value=LLMResponse(text=text, model="qwen-plus", provider="qwen_cloud")
+    )
+    return llm
+
+
+def _state_with_dtcs(*codes: str) -> Any:
+    s = empty_state("sess-diag")
+    s["make"] = "Toyota"
+    s["model"] = "Corolla"
+    s["year"] = 2020
+    s["vin"] = "JTDEPRAE1LJ012345"
+    s["vehicle_profile_id"] = "toyota_corolla_2020"
+    s["dtc_codes"] = [
+        {"code": c, "description": "", "severity": "warning", "pending": False}
+        for c in codes
+    ]
+    return s
+
+
+# ── pipeline / scenarios ─────────────────────────────────────────────
+
+
+class TestSingleDTCPipeline:
+    @pytest.mark.asyncio
+    async def test_p0301_single_dtc(self, resolver: DtcResolver) -> None:
+        llm = _llm_returning_json(
+            {
+                "diagnoses": [
+                    {
+                        "cause": "Cylinder 1 spark plug failure",
+                        "confidence": 0.82,
+                        "evidence": ["P0301 misfire", "KG weight 0.78 for spark plug"],
+                        "affected_part_uids": [
+                            "PWR.ENG.IGN.CYLHEAD.SPARKPLUG.CYL1",
+                            "PWR.ENG.IGN.CYLHEAD.COIL.CYL1",
+                        ],
+                        "severity": "warning",
+                        "recommended_action": "Replace cyl 1 spark plug",
+                    }
+                ]
+            }
+        )
+        agent = DiagnosticAgent(
+            llm=llm,
+            tools={"dtc_resolver": resolver},
+            kg_weights={
+                "P0301": {
+                    "PWR.ENG.IGN.CYLHEAD.SPARKPLUG.CYL1": 0.78,
+                    "PWR.ENG.IGN.CYLHEAD.COIL.CYL1": 0.55,
+                }
+            },
+        )
+        state = _state_with_dtcs("P0301")
+        result = await agent.execute(state)
+
+        diag = result["diagnoses"][0]
+        assert diag["confidence"] == pytest.approx(0.82, abs=1e-6)
+        assert "PWR.ENG.IGN.CYLHEAD.SPARKPLUG.CYL1" in diag["affected_part_uids"]
+        assert "PWR.ENG.IGN.CYLHEAD.COIL.CYL1" in diag["affected_part_uids"]
+        # 0.82 is in the human-gate band
+        assert result["next_agent"] == "waiting_human"
+
+        cmds = result.get("pending_commands") or []
+        methods = [c["method"] for c in cmds]
+        assert "highlight_parts" in methods
+        assert "focus_part" in methods
+        assert "request_confirmation" in methods
+
+
+class TestCoOccurrenceBoost:
+    @pytest.mark.asyncio
+    async def test_p0301_p0303_together_boosts_confidence(self, resolver: DtcResolver) -> None:
+        # LLM returns base 0.78; co-occurrence should bump it past 0.85 → auto-act
+        base_payload = {
+            "diagnoses": [
+                {
+                    "cause": "Multiple cylinder misfire — likely ignition",
+                    "confidence": 0.78,
+                    "evidence": ["P0301", "P0303"],
+                    "affected_part_uids": [
+                        "PWR.ENG.IGN.CYLHEAD.SPARKPLUG.CYL1",
+                        "PWR.ENG.IGN.CYLHEAD.SPARKPLUG.CYL3",
+                    ],
+                    "severity": "warning",
+                    "recommended_action": "Inspect ignition system",
+                }
+            ]
+        }
+        agent = DiagnosticAgent(
+            llm=_llm_returning_json(base_payload),
+            tools={"dtc_resolver": resolver},
+        )
+
+        # Single-DTC baseline for comparison
+        single_state = _state_with_dtcs("P0301")
+        single_result = await agent.execute(single_state)
+        single_conf = single_result["diagnoses"][0]["confidence"]
+
+        # Both DTCs together
+        agent_for_pair = DiagnosticAgent(
+            llm=_llm_returning_json(base_payload),
+            tools={"dtc_resolver": resolver},
+        )
+        pair_state = _state_with_dtcs("P0301", "P0303")
+        pair_result = await agent_for_pair.execute(pair_state)
+        pair_conf = pair_result["diagnoses"][0]["confidence"]
+
+        assert pair_conf > single_conf
+        assert pair_conf == pytest.approx(0.88, abs=1e-6)
+        assert pair_result["next_agent"] == "troubleshoot"
+        assert any(
+            "co-occurrence" in e
+            for e in pair_result["diagnoses"][0]["evidence"]
+        )
+
+    @pytest.mark.asyncio
+    async def test_no_boost_when_codes_unrelated(self, resolver: DtcResolver) -> None:
+        base = {
+            "diagnoses": [
+                {
+                    "cause": "x",
+                    "confidence": 0.70,
+                    "evidence": [],
+                    "affected_part_uids": ["PWR.ENG.IGN.CYLHEAD.SPARKPLUG.CYL1"],
+                    "severity": "warning",
+                    "recommended_action": "x",
+                }
+            ]
+        }
+        agent = DiagnosticAgent(
+            llm=_llm_returning_json(base),
+            tools={"dtc_resolver": resolver},
+        )
+        # P0301 (ignition) + P0442 (EVAP) — no shared co_occurs_with
+        state = _state_with_dtcs("P0301", "P0442")
+        result = await agent.execute(state)
+        assert result["diagnoses"][0]["confidence"] == pytest.approx(0.70)
+
+
+class TestUnknownDTCEscalates:
+    @pytest.mark.asyncio
+    async def test_unknown_dtc_low_confidence_escalates(self, resolver: DtcResolver) -> None:
+        # Even though the LLM returns 0.40, gate should send to END
+        agent = DiagnosticAgent(
+            llm=_llm_returning_json(
+                {
+                    "diagnoses": [
+                        {
+                            "cause": "Unknown failure mode",
+                            "confidence": 0.40,
+                            "evidence": ["DTC not in map"],
+                            "affected_part_uids": [],
+                            "severity": "info",
+                            "recommended_action": "Manual inspection",
+                        }
+                    ]
+                }
+            ),
+            tools={"dtc_resolver": resolver},
+        )
+        state = _state_with_dtcs("Z9999")
+        result = await agent.execute(state)
+        assert result["diagnoses"][0]["confidence"] < GATE_HUMAN
+        assert result["next_agent"] == "END"
+
+        cmds = result.get("pending_commands") or []
+        assert any(c["method"] == "escalate_to_technician" for c in cmds)
+
+    @pytest.mark.asyncio
+    async def test_llm_failure_falls_back_and_escalates(self, resolver: DtcResolver) -> None:
+        llm = AsyncMock()
+        llm.complete = AsyncMock(side_effect=RuntimeError("network down"))
+        agent = DiagnosticAgent(llm=llm, tools={"dtc_resolver": resolver})
+        state = _state_with_dtcs("P0301")
+        result = await agent.execute(state)
+        # Fallback diagnosis is 0.30
+        assert len(result["diagnoses"]) == 1
+        assert result["diagnoses"][0]["confidence"] == pytest.approx(0.30)
+        assert result["next_agent"] == "END"
+
+
+# ── confidence gate ──────────────────────────────────────────────────
+
+
+class TestConfidenceGate:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "confidence,expected_next,expected_command",
+        [
+            (0.95, "troubleshoot", None),
+            (GATE_AUTO, "troubleshoot", None),
+            (0.85, "troubleshoot", None),
+            (0.84999, "waiting_human", "request_confirmation"),
+            (0.75, "waiting_human", "request_confirmation"),
+            (GATE_HUMAN, "waiting_human", "request_confirmation"),
+            (0.50, "END", "escalate_to_technician"),
+            (0.10, "END", "escalate_to_technician"),
+        ],
+    )
+    async def test_gate_routes_at_each_threshold(
+        self,
+        resolver: DtcResolver,
+        confidence: float,
+        expected_next: str,
+        expected_command: str | None,
+    ) -> None:
+        agent = DiagnosticAgent(
+            llm=_llm_returning_json(
+                {
+                    "diagnoses": [
+                        {
+                            "cause": "test",
+                            "confidence": confidence,
+                            "evidence": [],
+                            "affected_part_uids": [
+                                "PWR.ENG.IGN.CYLHEAD.SPARKPLUG.CYL1"
+                            ],
+                            "severity": "warning",
+                            "recommended_action": "test",
+                        }
+                    ]
+                }
+            ),
+            tools={"dtc_resolver": resolver},
+        )
+        state = _state_with_dtcs("P0301")
+        result = await agent.execute(state)
+        assert result["next_agent"] == expected_next
+        if expected_command is not None:
+            methods = [c["method"] for c in (result.get("pending_commands") or [])]
+            assert expected_command in methods
+
+
+# ── audit + state hygiene ────────────────────────────────────────────
+
+
+class TestAuditAndState:
+    @pytest.mark.asyncio
+    async def test_audit_entry_appended(self, resolver: DtcResolver) -> None:
+        agent = DiagnosticAgent(
+            llm=_llm_returning_json(
+                {
+                    "diagnoses": [
+                        {
+                            "cause": "x",
+                            "confidence": 0.90,
+                            "evidence": [],
+                            "affected_part_uids": ["PWR.ENG.IGN.CYLHEAD.SPARKPLUG.CYL1"],
+                            "severity": "warning",
+                            "recommended_action": "x",
+                        }
+                    ]
+                }
+            ),
+            tools={"dtc_resolver": resolver},
+        )
+        state = _state_with_dtcs("P0301")
+        await agent.execute(state)
+        entry = state["audit_log"][-1]
+        assert entry["agent"] == "diagnostic"
+        assert entry["action"] == "diagnose"
+        assert entry["outputs"]["diagnosis_count"] == 1
+        assert entry["outputs"]["gate_action"] == "auto"
+        assert entry["outputs"]["max_confidence"] == 0.90
+
+    @pytest.mark.asyncio
+    async def test_diagnosis_gets_id(self, resolver: DtcResolver) -> None:
+        agent = DiagnosticAgent(
+            llm=_llm_returning_json(
+                {
+                    "diagnoses": [
+                        {
+                            "cause": "x",
+                            "confidence": 0.9,
+                            "evidence": [],
+                            "affected_part_uids": ["PWR.ENG.IGN.CYLHEAD.SPARKPLUG.CYL1"],
+                            "severity": "warning",
+                            "recommended_action": "x",
+                        }
+                    ]
+                }
+            ),
+            tools={"dtc_resolver": resolver},
+        )
+        state = _state_with_dtcs("P0301")
+        await agent.execute(state)
+        assert state["diagnoses"][0]["id"].startswith("diag-")
+
+    @pytest.mark.asyncio
+    async def test_no_dtcs_no_scanner_returns_to_supervisor(self) -> None:
+        agent = DiagnosticAgent(llm=_llm_returning_json({"diagnoses": []}))
+        state = empty_state("s")
+        result = await agent.execute(state)
+        assert result["next_agent"] == "supervisor"
+        assert result["audit_log"][-1]["outputs"]["note"].startswith("no DTCs")
+
+    @pytest.mark.asyncio
+    async def test_obd_scanner_invoked_when_no_dtcs(self, resolver: DtcResolver) -> None:
+        scanner = AsyncMock()
+        scanner.run = AsyncMock(
+            return_value={
+                "ok": True,
+                "dtcs": [
+                    {"code": "P0301", "description": "misfire", "severity": "warning", "pending": False}
+                ],
+            }
+        )
+        agent = DiagnosticAgent(
+            llm=_llm_returning_json(
+                {
+                    "diagnoses": [
+                        {
+                            "cause": "x",
+                            "confidence": 0.9,
+                            "evidence": [],
+                            "affected_part_uids": ["PWR.ENG.IGN.CYLHEAD.SPARKPLUG.CYL1"],
+                            "severity": "warning",
+                            "recommended_action": "x",
+                        }
+                    ]
+                }
+            ),
+            tools={"dtc_resolver": resolver, "obd_scanner": scanner},
+        )
+        state = empty_state("s")
+        state["vehicle_profile_id"] = "toyota_corolla_2020"
+        result = await agent.execute(state)
+        scanner.run.assert_awaited_once()
+        assert result["dtc_codes"][0]["code"] == "P0301"
+        assert result["next_agent"] == "troubleshoot"
+
+
+# ── helpers ──────────────────────────────────────────────────────────
+
+
+class TestHelpers:
+    def test_diagnostic_prompt_has_required_placeholders(self) -> None:
+        for field in (
+            "{make}",
+            "{model}",
+            "{year}",
+            "{vin}",
+            "{dtc_block}",
+            "{sensor_block}",
+            "{kg_block}",
+            "{anomaly_block}",
+            "{selected_part_block}",
+        ):
+            assert field in DIAGNOSTIC_PROMPT
+
+    def test_extract_json_object_plain(self) -> None:
+        assert _extract_json_object('{"a": 1}') == {"a": 1}
+
+    def test_extract_json_object_fenced(self) -> None:
+        assert _extract_json_object("Here:\n```json\n{\"a\": 1}\n```") == {"a": 1}
+
+    def test_extract_json_object_embedded(self) -> None:
+        text = 'Sure! {"diagnoses": []} done.'
+        assert _extract_json_object(text) == {"diagnoses": []}
+
+    def test_extract_json_object_garbage_returns_none(self) -> None:
+        assert _extract_json_object("not json at all") is None

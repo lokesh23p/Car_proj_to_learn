@@ -107,7 +107,7 @@ interface SceneState {
 }
 
 export const useSceneStore = create<SceneState>((set, get) => ({
-  vehicleId: "toyota_corolla_2020",
+  vehicleId: "generic_dev_vehicle",
   partRegistry: new Map(),
   highlights: new Map(),
   selectedPartUid: null,

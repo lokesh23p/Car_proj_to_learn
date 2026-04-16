@@ -111,3 +111,6 @@ docker-compose.override.yml
 
 # ── IDE / Cursor ───────────────────────────────────────────
 .cursor/
+
+blender_custom_properties.json
+blender_objects.md

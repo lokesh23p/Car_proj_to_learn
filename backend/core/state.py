@@ -129,6 +129,13 @@ class DiagnosticState(TypedDict, total=False):
     iteration: int
     audit_log: list[AuditEntry]
 
+    # ── 3D bridge commands queued by agents, drained by bridge ──
+    # Agents append dicts like {"method": "highlight_parts", "params": {...}}.
+    # The bridge's _drain_pending_commands() pops the list and forwards each
+    # command to the client over WebSocket. Must be in the TypedDict so
+    # LangGraph tracks it through the channel state between nodes.
+    pending_commands: list[dict[str, Any]]
+
 
 def empty_state(session_id: str) -> DiagnosticState:
     """Build a fresh DiagnosticState with required fields populated.
@@ -153,4 +160,5 @@ def empty_state(session_id: str) -> DiagnosticState:
         next_agent="supervisor",
         iteration=0,
         audit_log=[],
+        pending_commands=[],
     )

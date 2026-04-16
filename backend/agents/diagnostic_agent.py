@@ -1,0 +1,683 @@
+"""Diagnostic agent — root-cause analysis from DTCs, sensors, and KG patterns.
+
+Pipeline (per ENGG_DOC.md §6.4 and the ``langgraph-agents`` skill):
+
+1. **Scan if needed** — when ``state['dtc_codes']`` is empty, call the
+   ``obd_scanner`` tool (if registered) to pull a fresh list.
+2. **Resolve DTCs → parts** — for every code, call ``dtc_resolver`` to get
+   candidate ``part_uid``\\ s, severity, and known co-occurrences.
+3. **Query the Semantic graph** — fetch ``CAUSED_BY`` weights for each
+   ``(DTC, part_uid)`` pair. The Apache AGE call is stubbed out behind a
+   small in-memory dict so tests don't need a live database.
+4. **LLM synthesis** — render the full context into ``DIAGNOSTIC_PROMPT`` and
+   ask the LLM (via :class:`backend.adapters.llm_router.LLMRouter`) for a
+   JSON ``diagnoses`` array.
+
+After parsing, the agent applies the human-in-loop **confidence gate**:
+
+================================  ===========================================
+Max confidence                    Action
+================================  ===========================================
+``≥ 0.85``                        Auto-act → ``next_agent='troubleshoot'``
+``≥ 0.65`` (and < 0.85)           Pause   → emit ``request_confirmation``
+``< 0.65``                        Escalate → emit ``escalate_to_technician``
+================================  ===========================================
+
+Diagnoses go into ``state['diagnoses']``, 3D commands go into
+``state['pending_commands']`` for the bridge to drain, and a full audit
+entry is appended to ``state['audit_log']``.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import re
+import time
+import uuid
+from typing import Any
+
+from backend.core.interfaces.agent_interface import AgentInterface
+from backend.core.state import DiagnosticState
+
+logger = logging.getLogger("autodiag.agents.diagnostic")
+
+
+GATE_AUTO = 0.85
+GATE_HUMAN = 0.65
+CO_OCCURRENCE_BOOST = 0.10
+MAX_CONFIDENCE = 0.95
+
+
+DIAGNOSTIC_PROMPT = """You are the diagnostic specialist for an automotive AI.
+Given vehicle telemetry and knowledge graph evidence, return JSON describing
+the most likely root causes.
+
+## Vehicle context
+- Make/Model/Year: {make} {model} {year}
+- VIN: {vin}
+- Mileage: {mileage}
+- Profile id: {vehicle_profile_id}
+
+## DTCs detected (with freeze frame)
+{dtc_block}
+
+## Live sensor readings
+{sensor_block}
+
+## Knowledge graph CAUSED_BY edges (weight DESC)
+{kg_block}
+
+## Historical anomalies
+{anomaly_block}
+
+## Service manual context
+{manual_context_block}
+
+## Selected part (from 3D twin, if any)
+{selected_part_block}
+
+## Task
+Return ONLY a JSON object with this exact shape:
+
+{{
+  "diagnoses": [
+    {{
+      "cause": "short root-cause sentence",
+      "confidence": 0.0,
+      "evidence": ["citation 1", "citation 2"],
+      "affected_part_uids": ["DOMAIN.SYSTEM..."],
+      "severity": "info" | "warning" | "critical",
+      "recommended_action": "what the technician should do next"
+    }}
+  ]
+}}
+
+Rules:
+- Order diagnoses by confidence DESC.
+- Confidence is a calibrated probability in [0, 1].
+- Cite the DTC code and the KG weight in `evidence`.
+- Only use part_uids that appeared in the DTC resolver output.
+- For safety-critical systems (brakes, SRS, steering, fuel), be conservative.
+"""
+
+
+class DiagnosticAgent(AgentInterface):
+    """ReAct-style root-cause agent. See module docstring for the pipeline."""
+
+    name = "diagnostic"
+
+    def __init__(
+        self,
+        llm: Any | None = None,
+        tools: dict[str, Any] | None = None,
+        kg_weights: dict[str, dict[str, float]] | None = None,
+    ) -> None:
+        super().__init__(llm=llm, tools=tools)
+        # Stub Semantic graph: {dtc_code: {part_uid: weight}}.
+        # Replace with a real Apache AGE query in Phase 4.
+        self._kg_weights: dict[str, dict[str, float]] = kg_weights or {}
+
+    async def execute(self, state: DiagnosticState) -> DiagnosticState:
+        start = time.time()
+
+        # ── Step 1: scan if no DTCs ──────────────────────────────────
+        scan_status = await self._maybe_scan(state)
+
+        dtc_codes = state.get("dtc_codes") or []
+        if not dtc_codes:
+            return self._finalize_no_dtcs(state, start, scan_status)
+
+        # ── Step 2: resolve each DTC to parts ───────────────────────
+        profile_id = state.get("vehicle_profile_id") or ""
+        resolved = self._resolve_dtcs(dtc_codes, profile_id)
+
+        # ── Step 3: KG CAUSED_BY weights ────────────────────────────
+        kg_evidence = self._kg_lookup(resolved)
+
+        # ── Step 3.5: fetch manual excerpts per DTC ──────────────────
+        manual_context = await self._fetch_manual_context(state, resolved)
+
+        # ── Step 4: LLM synthesis ───────────────────────────────────
+        prompt = self._render_prompt(state, resolved, kg_evidence, manual_context)
+        raw_text, llm_error = await self._call_llm(prompt)
+        diagnoses = self._parse_diagnoses(raw_text)
+
+        if not diagnoses:
+            diagnoses = self._fallback_diagnosis(resolved, kg_evidence, llm_error)
+
+        diagnoses = self._apply_co_occurrence_boost(diagnoses, dtc_codes, resolved)
+        diagnoses = self._stamp_ids(diagnoses)
+
+        # ── store + emit 3D commands + gate ─────────────────────────
+        state["diagnoses"] = list(state.get("diagnoses") or []) + diagnoses
+        self._emit_3d_commands(state, diagnoses)
+
+        max_conf = max((d.get("confidence", 0.0) for d in diagnoses), default=0.0)
+        gate_action, next_agent = self._apply_gate(state, max_conf)
+
+        state["next_agent"] = next_agent  # type: ignore[typeddict-item]
+
+        state.setdefault("audit_log", []).append(
+            {
+                "timestamp": start,
+                "agent": self.name,
+                "action": "diagnose",
+                "inputs": {
+                    "dtc_count": len(dtc_codes),
+                    "dtc_codes": [d.get("code") for d in dtc_codes],
+                    "vehicle_profile_id": profile_id,
+                    "scan_status": scan_status,
+                },
+                "outputs": {
+                    "diagnosis_count": len(diagnoses),
+                    "max_confidence": round(max_conf, 4),
+                    "gate_action": gate_action,
+                    "next_agent": next_agent,
+                    "llm_error": llm_error,
+                },
+            }
+        )
+        logger.info(
+            "diagnostic produced=%d max_conf=%.2f gate=%s next=%s",
+            len(diagnoses),
+            max_conf,
+            gate_action,
+            next_agent,
+        )
+        return state
+
+    # ── step helpers ─────────────────────────────────────────────────
+
+    async def _maybe_scan(self, state: DiagnosticState) -> str:
+        if state.get("dtc_codes"):
+            return "skipped"
+        scanner = self.tools.get("obd_scanner")
+        if scanner is None:
+            return "no_scanner"
+        try:
+            result = await scanner.run({"mode": "03"})
+            if isinstance(result, dict) and result.get("ok") and result.get("dtcs"):
+                state["dtc_codes"] = list(result["dtcs"])
+                return "scanned"
+            return "scan_empty"
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("obd_scanner failed: %s", exc)
+            return f"scan_error: {type(exc).__name__}"
+
+    def _resolve_dtcs(
+        self, dtc_codes: list[dict[str, Any]], profile_id: str
+    ) -> dict[str, dict[str, Any]]:
+        resolver = self.tools.get("dtc_resolver")
+        out: dict[str, dict[str, Any]] = {}
+        for dtc in dtc_codes:
+            code = (dtc.get("code") or "").upper()
+            if not code:
+                continue
+            if resolver is None:
+                out[code] = {
+                    "ok": False,
+                    "code": code,
+                    "part_uids": [],
+                    "co_occurs_with": [],
+                    "match_type": "none",
+                    "inferred": False,
+                    "severity": dtc.get("severity", "info"),
+                    "description": dtc.get("description", ""),
+                }
+                continue
+            try:
+                out[code] = resolver.resolve(code, profile_id)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("dtc_resolver failed for %s: %s", code, exc)
+                out[code] = {
+                    "ok": False,
+                    "code": code,
+                    "part_uids": [],
+                    "co_occurs_with": [],
+                    "match_type": "none",
+                    "inferred": False,
+                    "severity": "info",
+                    "description": "",
+                    "error": str(exc),
+                }
+        return out
+
+    def _kg_lookup(
+        self, resolved: dict[str, dict[str, Any]]
+    ) -> dict[str, list[tuple[str, float]]]:
+        """Stub Cypher: return CAUSED_BY edges sorted by weight DESC.
+
+        Real implementation will query Apache AGE — see knowledge-graph
+        skill §"Why Apache AGE". For now we read from ``self._kg_weights``
+        so unit tests stay hermetic.
+        """
+        out: dict[str, list[tuple[str, float]]] = {}
+        for code, info in resolved.items():
+            edges: list[tuple[str, float]] = []
+            weights = self._kg_weights.get(code, {})
+            for part_uid in info.get("part_uids", []):
+                w = weights.get(part_uid)
+                if w is not None:
+                    edges.append((part_uid, float(w)))
+            edges.sort(key=lambda pair: pair[1], reverse=True)
+            out[code] = edges
+        return out
+
+    def _resolve_retriever(self) -> Any | None:
+        """Return the best available retriever.
+
+        Prefers the underlying ``RagRetriever`` from the manuals MCP server
+        module (avoids JSON-string serialisation overhead). Falls back to a
+        directly-registered ``rag_retriever`` tool.
+        """
+        manuals_server = self.tools.get("manuals_server")
+        if manuals_server is not None:
+            try:
+                return manuals_server._require_retriever()
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("could not get retriever from manuals_server: %s", exc)
+        return self.tools.get("rag_retriever")
+
+    async def _fetch_manual_context(
+        self,
+        state: DiagnosticState,
+        resolved: dict[str, dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        """Fetch up to 6 manual chunks for the top 3 DTCs.
+
+        For each DTC (up to 3), queries the retriever with "{code} {description}"
+        and collects up to 2 chunks, deduplicating by id/source:page.
+
+        Args:
+            state: Current diagnostic state (provides vehicle_profile_id).
+            resolved: DTC resolve results keyed by DTC code.
+
+        Returns:
+            Deduplicated list of chunk dicts, capped at 6 total.
+        """
+        retriever = self._resolve_retriever()
+        if retriever is None:
+            return []
+        vehicle = state.get("vehicle_profile_id") or ""
+        if not vehicle:
+            return []
+        seen_ids: set[str] = set()
+        hits: list[dict[str, Any]] = []
+        for code, info in list(resolved.items())[:3]:
+            description = info.get("description", "")
+            query = f"{code} {description}".strip()
+            try:
+                results = retriever.search_manual(query, vehicle, top_k=2)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("manual context fetch failed for %s: %s", code, exc)
+                continue
+            for chunk in results:
+                chunk_id = str(
+                    chunk.get("id") or f"{chunk.get('source')}:{chunk.get('page')}"
+                )
+                if chunk_id not in seen_ids:
+                    seen_ids.add(chunk_id)
+                    hits.append(chunk)
+            if len(hits) >= 6:
+                break
+        return hits[:6]
+
+    def _render_prompt(
+        self,
+        state: DiagnosticState,
+        resolved: dict[str, dict[str, Any]],
+        kg_evidence: dict[str, list[tuple[str, float]]],
+        manual_context: list[dict[str, Any]] | None = None,
+    ) -> str:
+        return DIAGNOSTIC_PROMPT.format(
+            make=state.get("make", "unknown"),
+            model=state.get("model", "unknown"),
+            year=state.get("year", "unknown"),
+            vin=state.get("vin", "unknown"),
+            mileage=state.get("mileage", "unknown"),  # type: ignore[arg-type]
+            vehicle_profile_id=state.get("vehicle_profile_id", "unknown"),
+            dtc_block=_format_dtc_block(state.get("dtc_codes") or [], resolved),
+            sensor_block=_format_sensor_block(state.get("sensor_readings") or []),
+            kg_block=_format_kg_block(kg_evidence),
+            anomaly_block=_format_anomaly_block(state.get("anomaly_flags") or []),
+            manual_context_block=_format_manual_context_block(manual_context or []),
+            selected_part_block=_format_selected_part(state.get("selected_part_uid")),
+        )
+
+    async def _call_llm(self, prompt: str) -> tuple[str, str | None]:
+        if self.llm is None:
+            return "", "no llm configured"
+        try:
+            response = await self.llm.complete(
+                messages=[{"role": "user", "content": prompt}],
+                max_tokens=800,
+                temperature=0.1,
+                response_format={"type": "json_object"},
+            )
+            text = getattr(response, "text", "") or ""
+            if getattr(response, "is_error", False):
+                return text, getattr(response, "error", "llm error")
+            return text, None
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("diagnostic llm call failed: %s", exc)
+            return "", f"{type(exc).__name__}: {exc}"
+
+    def _parse_diagnoses(self, raw_text: str) -> list[dict[str, Any]]:
+        """Extract the ``diagnoses`` array from the LLM JSON response."""
+        if not raw_text.strip():
+            return []
+        payload = _extract_json_object(raw_text)
+        if not payload:
+            return []
+        items = payload.get("diagnoses")
+        if not isinstance(items, list):
+            return []
+        clean: list[dict[str, Any]] = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            clean.append(
+                {
+                    "cause": str(item.get("cause", ""))[:500],
+                    "summary": str(item.get("cause", ""))[:500],
+                    "confidence": _clip01(float(item.get("confidence", 0.0))),
+                    "evidence": [str(e) for e in (item.get("evidence") or [])][:10],
+                    "affected_part_uids": [
+                        str(p) for p in (item.get("affected_part_uids") or [])
+                    ],
+                    "severity": str(item.get("severity", "warning")),
+                    "recommended_action": str(item.get("recommended_action", "")),
+                    "alternatives": [],
+                }
+            )
+        return clean
+
+    def _fallback_diagnosis(
+        self,
+        resolved: dict[str, dict[str, Any]],
+        kg_evidence: dict[str, list[tuple[str, float]]],
+        llm_error: str | None,
+    ) -> list[dict[str, Any]]:
+        """Emit a low-confidence stub when the LLM fails or returns nothing."""
+        affected: list[str] = []
+        for code, info in resolved.items():
+            for p in info.get("part_uids", []):
+                if p not in affected:
+                    affected.append(p)
+        cause = (
+            "Unable to synthesize a diagnosis from the available evidence. "
+            "Technician review required."
+        )
+        return [
+            {
+                "cause": cause,
+                "summary": cause,
+                "confidence": 0.30,
+                "evidence": [
+                    f"DTCs: {list(resolved.keys())}",
+                    f"llm_error: {llm_error or 'parse failure'}",
+                ],
+                "affected_part_uids": affected,
+                "severity": "warning",
+                "recommended_action": "Escalate to technician for manual review.",
+                "alternatives": [],
+            }
+        ]
+
+    def _apply_co_occurrence_boost(
+        self,
+        diagnoses: list[dict[str, Any]],
+        dtc_codes: list[dict[str, Any]],
+        resolved: dict[str, dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        if len(dtc_codes) < 2:
+            return diagnoses
+        codes = {(d.get("code") or "").upper() for d in dtc_codes}
+        boost = 0.0
+
+        # Trigger 1: direct co-occurrence — A.co_occurs_with contains B.
+        for code in codes:
+            info = resolved.get(code) or {}
+            if set(info.get("co_occurs_with") or []) & (codes - {code}):
+                boost = CO_OCCURRENCE_BOOST
+                break
+
+        # Trigger 2: transitive — two DTCs share a co-occurring third code.
+        # Captures sibling misfires (P0301 + P0303 both list P0300) where the
+        # map doesn't enumerate every pairing.
+        if boost == 0.0:
+            seen_co: dict[str, str] = {}
+            for code in codes:
+                for sibling in (resolved.get(code) or {}).get("co_occurs_with") or []:
+                    if sibling in codes:
+                        continue
+                    if sibling in seen_co and seen_co[sibling] != code:
+                        boost = CO_OCCURRENCE_BOOST
+                        break
+                    seen_co[sibling] = code
+                if boost:
+                    break
+
+        # Trigger 3: same-system — multiple DTCs inside one OBD system class.
+        if boost == 0.0:
+            systems = {
+                (resolved.get(c) or {}).get("system", "")
+                for c in codes
+                if (resolved.get(c) or {}).get("system")
+            }
+            if len(systems) == 1 and len(codes) >= 2:
+                boost = CO_OCCURRENCE_BOOST
+
+        if boost == 0.0:
+            return diagnoses
+        for d in diagnoses:
+            d["confidence"] = min(MAX_CONFIDENCE, _clip01(d.get("confidence", 0.0) + boost))
+            d.setdefault("evidence", []).append(
+                f"co-occurrence boost applied (+{boost:.2f})"
+            )
+        return diagnoses
+
+    @staticmethod
+    def _stamp_ids(diagnoses: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        for d in diagnoses:
+            d.setdefault("id", f"diag-{uuid.uuid4().hex[:8]}")
+        return diagnoses
+
+    def _emit_3d_commands(
+        self, state: DiagnosticState, diagnoses: list[dict[str, Any]]
+    ) -> None:
+        if not diagnoses:
+            return
+        top = diagnoses[0]
+        affected = list(top.get("affected_part_uids") or [])
+        if not affected:
+            return
+        commands = state.setdefault("pending_commands", [])  # type: ignore[typeddict-item]
+        commands.append(
+            {
+                "method": "highlight_parts",
+                "params": {
+                    "part_uids": affected,
+                    "severity": top.get("severity", "warning"),
+                    "pulse_speed": 1.0,
+                },
+            }
+        )
+        commands.append(
+            {
+                "method": "focus_part",
+                "params": {
+                    "part_uid": affected[0],
+                    "zoom_level": 0.6,
+                    "animate": True,
+                },
+            }
+        )
+
+    def _apply_gate(
+        self, state: DiagnosticState, max_conf: float
+    ) -> tuple[str, str]:
+        """Return (gate_action, next_agent) and emit any bridge commands."""
+        commands = state.setdefault("pending_commands", [])  # type: ignore[typeddict-item]
+        if max_conf >= GATE_AUTO:
+            return "auto", "troubleshoot"
+        if max_conf >= GATE_HUMAN:
+            commands.append(
+                {
+                    "method": "request_confirmation",
+                    "params": {
+                        "max_confidence": round(max_conf, 4),
+                        "diagnoses": [
+                            {"id": d.get("id"), "cause": d.get("cause")}
+                            for d in (state.get("diagnoses") or [])[-3:]
+                        ],
+                    },
+                }
+            )
+            return "human", "waiting_human"
+        commands.append(
+            {
+                "method": "escalate_to_technician",
+                "params": {
+                    "max_confidence": round(max_conf, 4),
+                    "reason": "confidence below human-gate threshold",
+                },
+            }
+        )
+        return "escalate", "END"
+
+    def _finalize_no_dtcs(
+        self, state: DiagnosticState, start: float, scan_status: str
+    ) -> DiagnosticState:
+        state["next_agent"] = "supervisor"
+        state.setdefault("audit_log", []).append(
+            {
+                "timestamp": start,
+                "agent": self.name,
+                "action": "diagnose",
+                "inputs": {"dtc_count": 0, "scan_status": scan_status},
+                "outputs": {
+                    "diagnosis_count": 0,
+                    "next_agent": "supervisor",
+                    "note": "no DTCs available — returning to supervisor",
+                },
+            }
+        )
+        logger.info("diagnostic skipped: no DTCs (scan_status=%s)", scan_status)
+        return state
+
+
+# ── pure formatting helpers ──────────────────────────────────────────
+
+
+def _clip01(x: float) -> float:
+    return max(0.0, min(1.0, float(x)))
+
+
+def _format_dtc_block(
+    dtc_codes: list[dict[str, Any]], resolved: dict[str, dict[str, Any]]
+) -> str:
+    if not dtc_codes:
+        return "(none)"
+    lines: list[str] = []
+    for d in dtc_codes:
+        code = (d.get("code") or "").upper()
+        info = resolved.get(code) or {}
+        lines.append(
+            f"- {code} [{info.get('severity', d.get('severity', 'info'))}]: "
+            f"{info.get('description') or d.get('description', '')}"
+        )
+        parts = info.get("part_uids") or []
+        if parts:
+            lines.append(f"    candidate parts: {', '.join(parts[:6])}")
+        if d.get("freeze_frame"):
+            lines.append(f"    freeze frame: {d['freeze_frame']}")
+    return "\n".join(lines)
+
+
+def _format_sensor_block(readings: list[dict[str, Any]]) -> str:
+    if not readings:
+        return "(none)"
+    return "\n".join(
+        f"- {r.get('name', r.get('pid', '?'))} = {r.get('value')} {r.get('unit', '')}".rstrip()
+        for r in readings[:20]
+    )
+
+
+def _format_kg_block(kg_evidence: dict[str, list[tuple[str, float]]]) -> str:
+    if not kg_evidence or not any(kg_evidence.values()):
+        return "(no graph evidence)"
+    lines: list[str] = []
+    for code, edges in kg_evidence.items():
+        if not edges:
+            continue
+        for part_uid, weight in edges[:5]:
+            lines.append(f"- {code} -[CAUSED_BY w={weight:.2f}]-> {part_uid}")
+    return "\n".join(lines) if lines else "(no graph evidence)"
+
+
+def _format_anomaly_block(anomalies: list[dict[str, Any]]) -> str:
+    if not anomalies:
+        return "(none)"
+    return "\n".join(
+        f"- {a.get('sensor')} ({a.get('method')}) score={a.get('score')} value={a.get('value')}"
+        for a in anomalies[:10]
+    )
+
+
+def _format_selected_part(part_uid: str | None) -> str:
+    return part_uid or "(none)"
+
+
+def _format_manual_context_block(chunks: list[dict[str, Any]]) -> str:
+    """Format manual chunks into a numbered reference block for the prompt.
+
+    Args:
+        chunks: List of retriever result dicts with ``source``, ``page``,
+            ``section``, and ``text`` fields.
+
+    Returns:
+        Formatted string with numbered entries, or ``"(none)"`` when empty.
+    """
+    if not chunks:
+        return "(none)"
+    lines: list[str] = []
+    for i, chunk in enumerate(chunks, start=1):
+        header = f"[M{i}] {chunk.get('source', '?')} p.{chunk.get('page', '?')}"
+        if chunk.get("section"):
+            header += f" — {chunk['section']}"
+        lines.append(header)
+        lines.append(f"    {chunk.get('text', '')[:400]}")
+    return "\n".join(lines)
+
+
+_JSON_FENCE_RE = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL)
+
+
+def _extract_json_object(text: str) -> dict[str, Any] | None:
+    """Pull a JSON object out of an LLM response, tolerating code fences."""
+    text = text.strip()
+    if not text:
+        return None
+    try:
+        parsed = json.loads(text)
+        return parsed if isinstance(parsed, dict) else None
+    except json.JSONDecodeError:
+        pass
+    match = _JSON_FENCE_RE.search(text)
+    if match:
+        try:
+            parsed = json.loads(match.group(1))
+            return parsed if isinstance(parsed, dict) else None
+        except json.JSONDecodeError:
+            return None
+    # Last resort: slice from the first { to the last }.
+    first = text.find("{")
+    last = text.rfind("}")
+    if first != -1 and last > first:
+        try:
+            parsed = json.loads(text[first : last + 1])
+            return parsed if isinstance(parsed, dict) else None
+        except json.JSONDecodeError:
+            return None
+    return None

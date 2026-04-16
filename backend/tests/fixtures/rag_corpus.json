@@ -1,0 +1,102 @@
+{
+  "_comment": "Offline RAG corpus for unit tests. Replaced by live Qdrant in Step 24. Each chunk has dense_tokens/sparse_tokens simulating what BGE-M3 would index.",
+  "text_chunks": {
+    "toyota_corolla_2020": [
+      {
+        "id": "tc2020-pg042-chunk1",
+        "source": "2020_Corolla_Service_Manual.pdf",
+        "page": 42,
+        "section": "Engine — Ignition System",
+        "text": "Spark plug replacement procedure: disconnect coil, remove plug with 16mm deep socket, torque new plug to 25 Nm (18 lb-ft). Use anti-seize sparingly on thread.",
+        "dense_tokens": "spark plug replacement torque specification 25 nm 18 lbft ignition coil socket anti seize",
+        "sparse_tokens": "spark plug torque 25 nm ignition"
+      },
+      {
+        "id": "tc2020-pg043-chunk1",
+        "source": "2020_Corolla_Service_Manual.pdf",
+        "page": 43,
+        "section": "Engine — Ignition System",
+        "text": "After spark plug installation, verify ignition coil seating and reconnect the wiring harness. Clear any pending P0301-P0304 misfire codes with the scan tool.",
+        "dense_tokens": "ignition coil seating wiring harness misfire p0301 p0302 p0303 p0304 clear codes",
+        "sparse_tokens": "ignition coil misfire p0301 clear"
+      },
+      {
+        "id": "tc2020-pg128-chunk1",
+        "source": "2020_Corolla_Service_Manual.pdf",
+        "page": 128,
+        "section": "Emissions — EVAP",
+        "text": "EVAP purge valve diagnostic: apply 10 inHg vacuum, valve should hold pressure for at least 60 seconds. Leakage indicates diaphragm failure.",
+        "dense_tokens": "evap purge valve vacuum diaphragm leak pressure emissions",
+        "sparse_tokens": "evap purge valve vacuum leak"
+      },
+      {
+        "id": "tc2020-pg210-chunk1",
+        "source": "2020_Corolla_Electrical.pdf",
+        "page": 210,
+        "section": "Electrical — Charging",
+        "text": "Battery state of charge: fully charged reads 12.6V or higher at rest. Below 12.0V indicates discharge; below 11.5V indicates failure or parasitic drain.",
+        "dense_tokens": "battery voltage state of charge 12.6 12.0 11.5 parasitic drain charging alternator",
+        "sparse_tokens": "battery voltage charge parasitic drain"
+      }
+    ]
+  },
+  "diagrams": {
+    "toyota_corolla_2020": [
+      {
+        "id": "tc2020-diag-ign-01",
+        "source": "2020_Corolla_Service_Manual.pdf",
+        "page": 45,
+        "caption": "Figure 3.7 — Ignition system wiring diagram with coil pack pinout",
+        "text": "ignition wiring diagram coil pack pinout harness connector",
+        "dense_tokens": "ignition wiring diagram coil pack pinout harness connector figure",
+        "sparse_tokens": "ignition wiring diagram coil"
+      },
+      {
+        "id": "tc2020-diag-ign-02",
+        "source": "2020_Corolla_Service_Manual.pdf",
+        "page": 46,
+        "caption": "Figure 3.8 — Spark plug location and cylinder numbering",
+        "text": "spark plug location cylinder numbering firing order",
+        "dense_tokens": "spark plug location cylinder numbering firing order figure",
+        "sparse_tokens": "spark plug cylinder numbering"
+      },
+      {
+        "id": "tc2020-diag-evap-01",
+        "source": "2020_Corolla_Service_Manual.pdf",
+        "page": 130,
+        "caption": "Figure 8.2 — EVAP system routing and purge valve location",
+        "text": "evap system routing purge valve location emissions canister",
+        "dense_tokens": "evap system routing purge valve location emissions canister figure",
+        "sparse_tokens": "evap routing purge valve"
+      }
+    ]
+  },
+  "torque_specs": {
+    "toyota_corolla_2020": [
+      {
+        "component": "Spark Plug",
+        "part_uid": "PWR.ENG.IGN.CYLHEAD.SPARKPLUG.CYL1",
+        "torque_nm": 25,
+        "torque_lbft": 18,
+        "source": "2020_Corolla_Service_Manual.pdf",
+        "page": 42
+      },
+      {
+        "component": "Ignition Coil Bolt",
+        "part_uid": "PWR.ENG.IGN.CYLHEAD.COIL.CYL1",
+        "torque_nm": 9,
+        "torque_lbft": 6.6,
+        "source": "2020_Corolla_Service_Manual.pdf",
+        "page": 42
+      },
+      {
+        "component": "Oil Drain Plug",
+        "part_uid": "PWR.ENG.LUB.OILPAN.DRAIN",
+        "torque_nm": 38,
+        "torque_lbft": 28,
+        "source": "2020_Corolla_Service_Manual.pdf",
+        "page": 88
+      }
+    ]
+  }
+}

@@ -6,8 +6,21 @@
         docker-up docker-down clean
 
 PYTHON ?= python
-PIP    ?= pip
 NPM    ?= npm
+
+# ── venv Python/pip/uvicorn paths (Windows: Scripts\, Unix: bin/) ────────────
+ifeq ($(OS),Windows_NT)
+    VENV_BIN := backend/.venv/Scripts
+else
+    VENV_BIN := backend/.venv/bin
+endif
+
+VENV_PYTHON  := $(VENV_BIN)/python
+VENV_PIP     := $(VENV_BIN)/pip
+VENV_UVICORN := $(VENV_BIN)/uvicorn
+VENV_PYTEST  := $(VENV_BIN)/pytest
+VENV_RUFF    := $(VENV_BIN)/ruff
+VENV_MYPY    := $(VENV_BIN)/mypy
 
 help:
 	@echo "AutoDiag — common targets"
@@ -22,19 +35,17 @@ help:
 setup: setup-backend setup-client
 
 setup-backend:
-	cd backend && $(PYTHON) -m venv .venv && \
-	. .venv/bin/activate && \
-	$(PIP) install --upgrade pip && \
-	$(PIP) install -e ".[dev]" && \
-	$(PIP) uninstall -y ir_datasets warc3-wet warc3-wet-clueweb09 \
+	$(PYTHON) -m venv backend/.venv
+	$(VENV_PIP) install --upgrade pip
+	$(VENV_PIP) install -e "backend/.[dev]"
+	$(VENV_PIP) uninstall -y ir_datasets warc3-wet warc3-wet-clueweb09 \
 	    trec-car-tools unlzw3 zlib-state inscriptis || true
 
 # Strips GPL-2.0 transitive deps pulled in by FlagEmbedding→ir_datasets.
 # FlagEmbedding inference does not touch ir_datasets; the purge is safe.
 # Re-run after any backend dependency upgrade.
 purge-gpl:
-	cd backend && . .venv/bin/activate && \
-	$(PIP) uninstall -y ir_datasets warc3-wet warc3-wet-clueweb09 \
+	$(VENV_PIP) uninstall -y ir_datasets warc3-wet warc3-wet-clueweb09 \
 	    trec-car-tools unlzw3 zlib-state inscriptis || true
 
 setup-client:
@@ -45,8 +56,7 @@ dev:
 	@echo "Run 'make dev-backend' and 'make dev-client' in two terminals."
 
 dev-backend:
-	cd backend && . .venv/bin/activate && \
-	uvicorn main:app --host 0.0.0.0 --port 8765 --reload
+	$(VENV_UVICORN) backend.main:app --host 0.0.0.0 --port 8765 --reload --reload-dir backend
 
 dev-client:
 	cd client && $(NPM) run dev
@@ -55,7 +65,7 @@ dev-client:
 test: test-backend test-client
 
 test-backend:
-	cd backend && . .venv/bin/activate && pytest -v
+	$(VENV_PYTEST) -v --rootdir=backend backend/tests
 
 test-client:
 	cd client && $(NPM) run test
@@ -64,9 +74,8 @@ test-client:
 lint: lint-backend lint-client
 
 lint-backend:
-	cd backend && . .venv/bin/activate && \
-	ruff check . && \
-	mypy .
+	$(VENV_RUFF) check backend
+	$(VENV_MYPY) backend
 
 lint-client:
 	cd client && $(NPM) run lint

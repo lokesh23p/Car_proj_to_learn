@@ -18,6 +18,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from backend.core.bridge import websocket_endpoint
 from backend.core.event_bus import get_event_bus
+from backend.mcp_servers import list_mcp_servers
 
 logging.basicConfig(
     level=logging.INFO,
@@ -36,6 +37,12 @@ ALLOWED_ORIGINS = [
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     """Startup / shutdown hooks."""
     get_event_bus()                            # eager-init the singleton
+    for srv in list_mcp_servers():
+        logger.info(
+            "MCP server registered: name=%s tools=[%s]",
+            srv["name"],
+            srv["tools"],
+        )
     logger.info("AutoDiag backend ready")
     yield
     logger.info("AutoDiag backend shutting down")
