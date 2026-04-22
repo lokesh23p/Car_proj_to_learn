@@ -74,6 +74,34 @@ class LLMRouter:
         self.secondary = secondary
         self._provider_status: dict[str, bool] = {}
 
+    def readiness_snapshot(self) -> dict[str, Any]:
+        """Return redacted readiness information safe for startup logs."""
+        configured = {
+            "primary": bool(self.primary is not None),
+            "secondary": bool(self.secondary is not None),
+        }
+        providers: dict[str, dict[str, Any]] = {}
+        if self.primary is not None:
+            providers[self.primary.name] = {
+                "tier": "primary",
+                "configured": True,
+                "reachable": self._provider_status.get(self.primary.name),
+            }
+        if self.secondary is not None:
+            providers[self.secondary.name] = {
+                "tier": "secondary",
+                "configured": True,
+                "reachable": self._provider_status.get(self.secondary.name),
+            }
+        mode = "ready" if any(v is True for v in self._provider_status.values()) else "fallback_only"
+        if not configured["primary"] and not configured["secondary"]:
+            mode = "no_backend_configured"
+        return {
+            "mode": mode,
+            "configured": configured,
+            "providers": providers,
+        }
+
     @classmethod
     def from_env(cls) -> "LLMRouter":
         """Build a router from environment variables. Late-imports the
@@ -137,6 +165,7 @@ class LLMRouter:
             logger.warning(
                 "No LLM providers reachable. Router will return structured errors."
             )
+        logger.info("LLM readiness summary: %s", self.readiness_snapshot())
         return results
 
     async def complete(

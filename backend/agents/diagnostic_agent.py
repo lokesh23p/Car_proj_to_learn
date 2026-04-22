@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import time
 import uuid
@@ -46,6 +47,10 @@ GATE_AUTO = 0.85
 GATE_HUMAN = 0.65
 CO_OCCURRENCE_BOOST = 0.10
 MAX_CONFIDENCE = 0.95
+
+
+def _rag_disabled() -> bool:
+    return (os.getenv("AUTODIAG_DISABLE_RAG", "0").strip().lower() in {"1", "true", "yes", "on"})
 
 
 DIAGNOSTIC_PROMPT = """You are the diagnostic specialist for an automotive AI.
@@ -119,6 +124,14 @@ class DiagnosticAgent(AgentInterface):
 
     async def execute(self, state: DiagnosticState) -> DiagnosticState:
         start = time.time()
+        session_id = str(state.get("session_id") or "unknown")
+        logger.info(
+            "diagnostic.start session=%s dtcs=%d sensors=%d selected_part=%s",
+            session_id,
+            len(state.get("dtc_codes") or []),
+            len(state.get("sensor_readings") or []),
+            state.get("selected_part_uid") or "-",
+        )
 
         # ── Step 1: scan if no DTCs ──────────────────────────────────
         scan_status = await self._maybe_scan(state)
@@ -140,10 +153,31 @@ class DiagnosticAgent(AgentInterface):
         # ── Step 4: LLM synthesis ───────────────────────────────────
         prompt = self._render_prompt(state, resolved, kg_evidence, manual_context)
         raw_text, llm_error = await self._call_llm(prompt)
+        logger.info(
+            "diagnostic.llm session=%s raw_len=%d llm_error=%s",
+            session_id,
+            len(raw_text or ""),
+            llm_error or "none",
+        )
         diagnoses = self._parse_diagnoses(raw_text)
+        logger.info(
+            "diagnostic.parse session=%s parsed_diagnoses=%d",
+            session_id,
+            len(diagnoses),
+        )
 
         if not diagnoses:
-            diagnoses = self._fallback_diagnosis(resolved, kg_evidence, llm_error)
+            diagnoses = self._fallback_diagnosis(
+                resolved,
+                kg_evidence,
+                llm_error,
+                raw_llm_text=raw_text,
+            )
+            logger.warning(
+                "diagnostic.fallback session=%s reason=%s",
+                session_id,
+                llm_error or "parse failure",
+            )
 
         diagnoses = self._apply_co_occurrence_boost(diagnoses, dtc_codes, resolved)
         diagnoses = self._stamp_ids(diagnoses)
@@ -178,12 +212,26 @@ class DiagnosticAgent(AgentInterface):
             }
         )
         logger.info(
-            "diagnostic produced=%d max_conf=%.2f gate=%s next=%s",
+            "diagnostic.end session=%s produced=%d max_conf=%.2f gate=%s next=%s",
+            session_id,
             len(diagnoses),
             max_conf,
             gate_action,
             next_agent,
         )
+
+        # Write this turn's assistant message so the bridge always shows current
+        # text, not a stale message left by a prior agent (e.g. knowledge agent).
+        if diagnoses:
+            top = diagnoses[0]
+            msg_text = str(top.get("summary") or top.get("cause") or "Diagnosis produced.")
+            action = str(top.get("recommended_action") or "").strip()
+            if action:
+                msg_text = f"{msg_text} Recommended: {action}"
+        else:
+            msg_text = "No diagnosis could be produced. Technician review required."
+        state.setdefault("messages", []).append({"role": "assistant", "content": msg_text})
+
         return state
 
     # ── step helpers ─────────────────────────────────────────────────
@@ -295,6 +343,10 @@ class DiagnosticAgent(AgentInterface):
         Returns:
             Deduplicated list of chunk dicts, capped at 6 total.
         """
+        if _rag_disabled():
+            logger.info("diagnostic.rag bypass enabled — skipping manual context retrieval")
+            return []
+
         retriever = self._resolve_retriever()
         if retriever is None:
             return []
@@ -350,7 +402,8 @@ class DiagnosticAgent(AgentInterface):
         try:
             response = await self.llm.complete(
                 messages=[{"role": "user", "content": prompt}],
-                max_tokens=800,
+                max_tokens=1600,
+                # max_tokens=800,
                 temperature=0.1,
                 response_format={"type": "json_object"},
             )
@@ -369,24 +422,46 @@ class DiagnosticAgent(AgentInterface):
         payload = _extract_json_object(raw_text)
         if not payload:
             return []
-        items = payload.get("diagnoses")
+        items: Any = payload.get("diagnoses")
         if not isinstance(items, list):
-            return []
+            # Accept common schema drift variants from LLMs:
+            # - "diagnosis": [...]
+            # - single diagnosis object at top level
+            alt = payload.get("diagnosis")
+            if isinstance(alt, list):
+                items = alt
+            elif isinstance(alt, dict):
+                items = [alt]
+            elif "cause" in payload or "summary" in payload:
+                items = [payload]
+            else:
+                return []
         clean: list[dict[str, Any]] = []
         for item in items:
             if not isinstance(item, dict):
                 continue
+            cause = str(item.get("cause") or item.get("summary") or "")[:500]
+            confidence = _safe_confidence(item.get("confidence"))
+            evidence = item.get("evidence") or item.get("reasoning") or []
+            affected = item.get("affected_part_uids")
+            if not isinstance(affected, list):
+                affected = item.get("affectedPartUids")
+            if not isinstance(affected, list):
+                affected = []
             clean.append(
                 {
-                    "cause": str(item.get("cause", ""))[:500],
-                    "summary": str(item.get("cause", ""))[:500],
-                    "confidence": _clip01(float(item.get("confidence", 0.0))),
-                    "evidence": [str(e) for e in (item.get("evidence") or [])][:10],
-                    "affected_part_uids": [
-                        str(p) for p in (item.get("affected_part_uids") or [])
-                    ],
+                    "cause": cause,
+                    "summary": cause,
+                    "confidence": confidence,
+                    "evidence": [str(e) for e in evidence][:10],
+                    "affected_part_uids": [str(p) for p in affected],
                     "severity": str(item.get("severity", "warning")),
-                    "recommended_action": str(item.get("recommended_action", "")),
+                    "recommended_action": str(
+                        item.get("recommended_action")
+                        or item.get("recommendedAction")
+                        or item.get("recommendation")
+                        or ""
+                    ),
                     "alternatives": [],
                 }
             )
@@ -397,6 +472,7 @@ class DiagnosticAgent(AgentInterface):
         resolved: dict[str, dict[str, Any]],
         kg_evidence: dict[str, list[tuple[str, float]]],
         llm_error: str | None,
+        raw_llm_text: str = "",
     ) -> list[dict[str, Any]]:
         """Emit a low-confidence stub when the LLM fails or returns nothing."""
         affected: list[str] = []
@@ -408,6 +484,7 @@ class DiagnosticAgent(AgentInterface):
             "Unable to synthesize a diagnosis from the available evidence. "
             "Technician review required."
         )
+        parse_hint = (raw_llm_text or "").strip().replace("\n", " ")[:220]
         return [
             {
                 "cause": cause,
@@ -416,6 +493,7 @@ class DiagnosticAgent(AgentInterface):
                 "evidence": [
                     f"DTCs: {list(resolved.keys())}",
                     f"llm_error: {llm_error or 'parse failure'}",
+                    f"llm_raw_sample: {parse_hint}" if parse_hint else "llm_raw_sample: (empty)",
                 ],
                 "affected_part_uids": affected,
                 "severity": "warning",
@@ -572,6 +650,14 @@ class DiagnosticAgent(AgentInterface):
 
 def _clip01(x: float) -> float:
     return max(0.0, min(1.0, float(x)))
+
+
+def _safe_confidence(value: Any) -> float:
+    """Parse confidence defensively; fallback to 0.0 on malformed values."""
+    try:
+        return _clip01(float(value))
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def _format_dtc_block(

@@ -1,8 +1,24 @@
 {
   "$schema": "https://autodiag.dev/schemas/vehicle-manifest.v1.json",
   "schema_version": 1,
-  "default_asset": "generic_sedan",
+  "default_asset": "generic_dev_vehicle",
   "vehicles": [
+    {
+      "asset_id": "generic_dev_vehicle",
+      "make": "Generic",
+      "model": "DevSedan",
+      "year_range": [2020, 2030],
+      "generation": "dev",
+      "vin_patterns": [".*"],
+      "vin_pattern_priority": 50,
+      "paths": {
+        "glb": "/assets/vehicles/generic_dev_vehicle/vehicle.glb",
+        "vehicle_profile": "client/public/assets/vehicles/generic_dev_vehicle/vehicle_profile.yaml",
+        "dtc_mesh_map": "/assets/vehicles/generic_dev_vehicle/dtc_mesh_map.json",
+        "disassembly_sequences": "/assets/vehicles/generic_dev_vehicle/disassembly_sequences.json"
+      },
+      "preview_image": "/assets/vehicles/generic_dev_vehicle/preview.webp"
+    },
     {
       "asset_id": "toyota_corolla_2020",
       "make": "Toyota",

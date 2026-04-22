@@ -20,7 +20,7 @@ from backend.adapters.qwen_cloud_adapter import (
 
 logger = logging.getLogger("autodiag.llm_router.gemini")
 
-DEFAULT_MODEL = "gemini-2.0-flash"
+DEFAULT_MODEL = "gemini-3-flash-preview"
 DEFAULT_TIMEOUT = 60.0
 
 
@@ -76,6 +76,42 @@ class GeminiAdapter:
             logger.debug("gemini health_check failed: %s", exc)
             return False
 
+    def _thinking_params(self, response_format: dict[str, Any] | None) -> dict[str, Any]:
+        """Return the extra_body dict that disables Gemini 3 thinking on JSON calls.
+
+        The top-level ``thinking`` key is silently dropped by many LiteLLM versions
+        because it has no registered mapping for the Gemini provider. ``extra_body``
+        bypasses LiteLLM's parameter routing and lands directly in the Gemini REST
+        request body, so ``generationConfig.thinkingConfig.thinkingBudget = 0`` is
+        guaranteed to reach the API.
+
+        Set GEMINI3_THINKING_BUDGET=1 in .env to re-enable thinking (e.g. when the
+        caller explicitly needs reasoning for a non-JSON task).
+        """
+        if "gemini-3" not in self.model.lower():
+            return {}
+        if response_format is None or response_format.get("type") != "json_object":
+            return {}
+        if os.getenv("GEMINI3_THINKING_BUDGET", "0").strip() != "0":
+            return {}
+        return {"generationConfig": {"thinkingConfig": {"thinkingBudget": 0}}}
+
+    def _clamp_temperature(self, temperature: float) -> float:
+        """Clamp temperature to >= 1.0 for Gemini 3 models.
+
+        LiteLLM warns that temperature < 1.0 can cause infinite-loop or
+        malformed-output behaviour on gemini-3-* models. Values at or above
+        1.0 are returned unchanged; other model families are unaffected.
+        """
+        if "gemini-3" in self.model.lower() and temperature < 1.0:
+            logger.warning(
+                "Gemini 3 requires temperature >= 1.0; clamping %.2f → 1.0 "
+                "(LiteLLM: sub-1.0 temperature may cause infinite loops on Gemini 3)",
+                temperature,
+            )
+            return 1.0
+        return temperature
+
     async def complete(
         self,
         messages: Sequence[Message],
@@ -91,7 +127,7 @@ class GeminiAdapter:
             "model": self._litellm_model(),
             "messages": list(messages),
             "api_key": self.api_key,
-            "temperature": temperature,
+            "temperature": self._clamp_temperature(temperature),
             "timeout": timeout if timeout is not None else self.timeout,
         }
         if max_tokens is not None:
@@ -101,6 +137,12 @@ class GeminiAdapter:
         if response_format is not None:
             params["response_format"] = response_format
         params.update(kwargs)
+        # Merge thinking config into extra_body after kwargs so caller-supplied
+        # extra_body keys are preserved and thinking budget always takes effect.
+        thinking_extra = self._thinking_params(response_format)
+        if thinking_extra:
+            existing_extra = params.get("extra_body") or {}
+            params["extra_body"] = {**existing_extra, **thinking_extra}
 
         raw = await litellm.acompletion(**params)
         return _parse_litellm_response(raw, provider=self.name, model=self.model)
@@ -114,7 +156,7 @@ class GeminiAdapter:
             "model": self._litellm_model(),
             "messages": list(messages),
             "api_key": self.api_key,
-            "temperature": kwargs.pop("temperature", 0.2),
+            "temperature": self._clamp_temperature(kwargs.pop("temperature", 0.2)),
             "timeout": kwargs.pop("timeout", self.timeout),
             "stream": True,
         }

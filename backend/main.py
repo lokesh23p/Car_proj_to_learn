@@ -9,16 +9,31 @@ Run locally:
 """
 from __future__ import annotations
 
+import os
 import logging
 from contextlib import asynccontextmanager
 from collections.abc import AsyncIterator
 
 from fastapi import FastAPI, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
 
-from backend.core.bridge import websocket_endpoint
+from backend.core.bridge import (
+    websocket_endpoint,
+    inject_simulator_fault,
+    reset_simulator_fault,
+    get_simulator_status,
+    get_simulator,
+    get_reader_status,
+    set_engine,
+    set_vin_reader,
+    set_dtc_reader,
+    set_pid_reader,
+)
 from backend.core.event_bus import get_event_bus
-from backend.mcp_servers import list_mcp_servers
+from backend.mcp_servers import build_mcp_tool_registry, list_mcp_servers
+from backend.adapters.llm_router import get_router
+from backend.core.engine import build_diagnostic_engine
 
 logging.basicConfig(
     level=logging.INFO,
@@ -43,9 +58,141 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
             srv["name"],
             srv["tools"],
         )
+
+    # ── Runtime LangGraph engine injection (fail-soft) ──────────────────────
+    # The bridge runs Phase 1 stub handlers until an engine is installed.
+    # In production we build router + tool registry + compiled engine here.
+    try:
+        router = get_router()
+        await router.health_check()
+        logger.info("LLM backend startup status: %s", router.readiness_snapshot())
+        tools = build_mcp_tool_registry()
+        engine = build_diagnostic_engine(llm_router=router, tools=tools)
+    except Exception as exc:  # noqa: BLE001 — fail-soft startup
+        logger.exception(
+            "Engine init failed; bridge will run in stub mode. "
+            "Missing env/deps? error=%s: %s",
+            type(exc).__name__,
+            exc,
+        )
+        set_engine(None)
+    else:
+        set_engine(engine)
+        logger.info("LangGraph engine installed into bridge")
+
+    # ── Bridge VIN/DTC/PID reader injection (simulator-first dev) ──────────
+    #
+    # bridge.py supports injectable readers, but they must be installed at
+    # runtime so scan_request can populate VIN/DTC/PID regardless of whether
+    # the LangGraph engine initialised successfully.
+    use_sim = os.getenv("AUTODIAG_USE_SIMULATOR", "1").strip().lower() not in {
+        "0",
+        "false",
+        "no",
+        "off",
+    }
+    if use_sim:
+        sim = get_simulator()
+
+        def _vin_reader() -> str:
+            return sim.read_vin()
+
+        def _dtc_reader() -> list[dict]:
+            # Read-only safety: Mode 03/07 only (no clears, no UDS writes).
+            stored = sim.read_dtcs()
+            pending = sim.read_pending_dtcs()
+
+            desc = {
+                "P0301": "Cylinder 1 Misfire",
+                "P0303": "Cylinder 3 Misfire",
+                "P0171": "System Too Lean (Bank 1)",
+            }
+            out: list[dict] = []
+            seen: set[str] = set()
+            for code in stored:
+                out.append(
+                    {
+                        "code": code,
+                        "description": desc.get(code, ""),
+                        "severity": "warning",
+                        "pending": False,
+                        "permanent": False,
+                    }
+                )
+                seen.add(code)
+            for code in pending:
+                if code in seen:
+                    continue
+                out.append(
+                    {
+                        "code": code,
+                        "description": desc.get(code, ""),
+                        "severity": "warning",
+                        "pending": True,
+                        "permanent": False,
+                    }
+                )
+                seen.add(code)
+            return out
+
+        def _pid_reader() -> list[dict]:
+            import math
+            import time
+
+            # Keep this list small and safe: Mode 01 only.
+            pid_plan = [
+                ("0C", "rpm"),
+                ("05", "coolant_temp"),
+                ("0F", "intake_air_temp"),
+                ("11", "throttle"),
+                ("04", "engine_load"),
+                ("10", "maf"),
+                ("42", "control_module_voltage"),
+            ]
+            pid_units = {
+                "04": "%",
+                "05": "°C",
+                "0C": "rpm",
+                "0F": "°C",
+                "10": "g/s",
+                "11": "%",
+                "42": "V",
+            }
+            ts = time.time()
+            out: list[dict] = []
+            for pid, name in pid_plan:
+                raw = sim.read_pid(pid)
+                value = None if (isinstance(raw, float) and math.isnan(raw)) else float(raw)
+                out.append(
+                    {
+                        "pid": pid,
+                        "name": name,
+                        "value": value,
+                        "unit": pid_units.get(pid, ""),
+                        "timestamp": ts,
+                    }
+                )
+            return out
+
+        set_vin_reader(_vin_reader)
+        set_dtc_reader(_dtc_reader)
+        set_pid_reader(_pid_reader)
+        logger.info("Bridge OBD readers installed (simulator-first)")
+    else:
+        # Explicitly unset so production wiring can install real connectors later.
+        set_vin_reader(None)
+        set_dtc_reader(None)
+        set_pid_reader(None)
+        logger.info("Bridge OBD readers disabled (AUTODIAG_USE_SIMULATOR=0)")
+
     logger.info("AutoDiag backend ready")
     yield
     logger.info("AutoDiag backend shutting down")
+    # Drop engine reference on shutdown to avoid stale state in reloads/tests.
+    set_engine(None)
+    set_vin_reader(None)
+    set_dtc_reader(None)
+    set_pid_reader(None)
 
 
 app = FastAPI(
@@ -74,3 +221,55 @@ async def health() -> dict[str, str]:
 async def ws_route(websocket: WebSocket) -> None:
     """WebSocket bridge — delegates to the JSON-RPC handler."""
     await websocket_endpoint(websocket)
+
+
+# ── Debug / development endpoints ─────────────────────────────────────────────
+
+class FaultRequest(BaseModel):
+    fault_name: str
+
+
+ALLOWED_FAULTS = frozenset({"overheat", "misfire", "lean", "reset"})
+
+
+@app.post("/debug/inject_fault")
+async def debug_inject_fault(req: FaultRequest) -> dict[str, str]:
+    """Inject a named fault into the ELM327 simulator.
+
+    Available fault names:
+    - ``overheat``  — coolant climbs 92 → 120 °C over 30 s
+    - ``misfire``   — RPM jitter ±150, MAF intermittently drops
+    - ``lean``      — short-fuel-trim ramps to +25 % over 20 s
+    - ``reset``     — clear any active fault, return to baseline
+
+    Only available in development (not behind auth in Phase 3; will be
+    gated behind an API key in Phase 5).
+    """
+    fault = req.fault_name.strip().lower()
+    if fault not in ALLOWED_FAULTS:
+        from fastapi import HTTPException
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unknown fault '{fault}'. Allowed: {sorted(ALLOWED_FAULTS)}",
+        )
+    if fault == "reset":
+        reset_simulator_fault()
+    else:
+        inject_simulator_fault(fault)
+    return {"status": "ok", "fault": fault}
+
+
+@app.get("/debug/simulator_status")
+async def debug_simulator_status() -> dict[str, object]:
+    """Return the current simulator state (active fault, etc.)."""
+    return get_simulator_status()
+
+
+@app.get("/debug/bridge_status")
+async def debug_bridge_status() -> dict[str, object]:
+    """Return bridge wiring status for local debugging."""
+    import backend.core.bridge as bridge_mod
+    return {
+        "bridge_file": getattr(bridge_mod, "__file__", "unknown"),
+        "readers": get_reader_status(),
+    }

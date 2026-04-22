@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useFrame } from "@react-three/fiber";
+import { useSpring } from "@react-spring/three";
 import { Vector3 } from "three";
 
 import { useSceneStore } from "@/store/sceneStore";
@@ -21,8 +21,8 @@ interface Step {
 
 interface Sequence {
   title: string;
-  estimated_minutes?: number;
-  required_tools?: string[];
+  estimated_time_min?: number;
+  tools_required?: string[];
   steps: Step[];
 }
 
@@ -32,36 +32,21 @@ interface DisassemblyDoc {
   sequences: Record<string, Sequence>;
 }
 
-// ─── spring tuning ───────────────────────────────────────────────────
-//
-// react-spring tension=170 / friction=26 with mass=1 is critically damped:
-//   ω₀ = √(k/m) = √170 ≈ 13.04 rad/s
-//   ζ  = c / (2·√(k·m)) = 26 / (2·√170) ≈ 0.997
-//
-// We approximate that response with a frame-rate-independent lerp:
-//   alpha = 1 - exp(-dt / τ),   τ = 1 / ω₀ ≈ 0.077 s
-// Settles in roughly 4·τ ≈ 0.3 s, no overshoot. Avoids carrying per-part
-// velocity state and dodges react-spring's awkward dynamic-array API.
-
-const TIME_CONSTANT = 1 / Math.sqrt(170); // ≈ 0.0767 s
-const SETTLE_THRESHOLD_SQ = 1e-8;
-
 // ─── component ───────────────────────────────────────────────────────
+interface ExplodedViewProps {
+  onStepComplete?: () => void;
+}
 
-/**
- * ExplodedView — drives per-part offsets from the active disassembly sequence.
- *
- * Loads `/assets/vehicles/{vehicleId}/disassembly_sequences.json`, computes a
- * Map<part_uid, offset> from steps 1..explodedStep, and on each frame lerps
- * every registry mesh's position toward `originalPosition + offset`.
- *
- * When `explodedStep === null` every part lerps back to its original position.
- */
-export function ExplodedView() {
+export function ExplodedView({ onStepComplete }: ExplodedViewProps) {
   const vehicleId = useSceneStore((s) => s.vehicleId);
+  const setAnimationSettled = useSceneStore((s) => s.setAnimationSettled);
+  const partRegistry = useSceneStore((s) => s.partRegistry);
+  const explodedStep = useSceneStore((s) => s.explodedStep);
+  const activeSequenceId = useSceneStore((s) => s.activeSequenceId);
   const [doc, setDoc] = useState<DisassemblyDoc | null>(null);
+  const targetMapRef = useRef<Map<string, Vector3>>(new Map());
+  const lastAnimatedStepRef = useRef<number | null>(null);
 
-  // ── load JSON when vehicle changes ───────────────────────────
   useEffect(() => {
     if (!vehicleId) {
       setDoc(null);
@@ -86,12 +71,7 @@ export function ExplodedView() {
     };
   }, [vehicleId]);
 
-  // Subscribe directly so the offset map recomputes when either changes.
-  const explodedStep = useSceneStore((s) => s.explodedStep);
-  const activeSequenceId = useSceneStore((s) => s.activeSequenceId);
-
-  // ── derive per-part target offsets ───────────────────────────
-  const offsets = useMemo(() => {
+  const targetPositions = useMemo(() => {
     const map = new Map<string, Vector3>();
     if (!doc || explodedStep == null || !activeSequenceId) return map;
 
@@ -112,44 +92,101 @@ export function ExplodedView() {
       if (axis.lengthSq() === 0) continue;
       axis.normalize().multiplyScalar(step.explosion_distance);
       for (const uid of step.part_uids) {
-        const existing = map.get(uid);
-        if (existing) existing.add(axis);
-        else map.set(uid, axis.clone());
+        const part = partRegistry.get(uid);
+        if (!part) continue;
+        const base = new Vector3(
+          part.originalPosition[0],
+          part.originalPosition[1],
+          part.originalPosition[2],
+        );
+        const existing = map.get(uid) ?? base;
+        map.set(uid, existing.clone().add(axis));
       }
     }
     return map;
-  }, [doc, explodedStep, activeSequenceId]);
+  }, [doc, explodedStep, activeSequenceId, partRegistry]);
 
-  // ── per-frame lerp toward (origin + offset) ──────────────────
-  // Using refs to avoid React re-renders on every animation tick.
-  const targetVec = useRef(new Vector3());
-  const originVec = useRef(new Vector3());
+  const [{ progress }, api] = useSpring(() => ({
+    from: { progress: 1 },
+    to: { progress: 1 },
+    config: { tension: 170, friction: 26, precision: 0.001 },
+    onRest: () => {
+      if (!progress.idle) return;
+      setAnimationSettled(true);
+      if (lastAnimatedStepRef.current !== explodedStep) {
+        lastAnimatedStepRef.current = explodedStep;
+        onStepComplete?.();
+      }
+    },
+  }));
 
-  useFrame((_state, dt) => {
-    const partRegistry = useSceneStore.getState().partRegistry;
-    if (partRegistry.size === 0) return;
-
-    // Frame-rate-independent damping factor.
-    const alpha = 1 - Math.exp(-dt / TIME_CONSTANT);
-
-    for (const part of partRegistry.values()) {
-      const mesh = part.meshRef;
-      const origin = originVec.current.set(
+  useEffect(() => {
+    targetMapRef.current = targetPositions;
+    const fromMap = new Map<string, Vector3>();
+    for (const [uid, part] of partRegistry) {
+      fromMap.set(uid, part.meshRef.position.clone());
+    }
+    const toMap = new Map<string, Vector3>();
+    for (const [uid, part] of partRegistry) {
+      const original = new Vector3(
         part.originalPosition[0],
         part.originalPosition[1],
         part.originalPosition[2],
       );
-      const offset = offsets.get(part.partUid);
-      const target = targetVec.current.copy(origin);
-      if (offset) target.add(offset);
-
-      if (mesh.position.distanceToSquared(target) < SETTLE_THRESHOLD_SQ) {
-        mesh.position.copy(target);
-        continue;
-      }
-      mesh.position.lerp(target, alpha);
+      toMap.set(uid, targetPositions.get(uid)?.clone() ?? original);
     }
-  });
 
+    setAnimationSettled(false);
+    api.start({
+      from: { progress: 0 },
+      to: { progress: 1 },
+      config: { tension: 170, friction: 26, precision: 0.001 },
+      onChange: ({ value }) => {
+        const p = Number(value.progress ?? 1);
+        for (const [uid, part] of partRegistry) {
+          const from = fromMap.get(uid);
+          const to = toMap.get(uid);
+          if (!from || !to) continue;
+          part.meshRef.position.set(
+            from.x + (to.x - from.x) * p,
+            from.y + (to.y - from.y) * p,
+            from.z + (to.z - from.z) * p,
+          );
+        }
+      },
+      onRest: () => {
+        if (!progress.idle) return;
+        for (const [uid, part] of partRegistry) {
+          const target = toMap.get(uid);
+          if (!target) continue;
+          part.meshRef.position.copy(target);
+        }
+      },
+    });
+  }, [targetPositions, partRegistry, api, setAnimationSettled]);
+
+  useEffect(() => {
+    for (const [uid, part] of partRegistry) {
+      const target = targetMapRef.current.get(uid);
+      if (target) continue;
+      part.meshRef.position.set(
+        part.originalPosition[0],
+        part.originalPosition[1],
+        part.originalPosition[2],
+      );
+    }
+    return () => {
+      for (const [, part] of partRegistry) {
+        part.meshRef.position.set(
+          part.originalPosition[0],
+          part.originalPosition[1],
+          part.originalPosition[2],
+        );
+      }
+    };
+  }, [partRegistry]);
+
+  // Keep spring object "used" so it isn't optimized out.
+  void progress;
   return null;
 }

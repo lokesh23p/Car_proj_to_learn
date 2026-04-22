@@ -11,24 +11,26 @@
     "type-check": "tsc --noEmit"
   },
   "dependencies": {
+    "@react-spring/three": "latest",
+    "@react-three/drei": "latest",
+    "@react-three/fiber": "latest",
     "next": "latest",
     "react": "latest",
     "react-dom": "latest",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
     "three": "latest",
-    "@react-three/fiber": "latest",
-    "@react-three/drei": "latest",
-    "@react-spring/three": "latest",
-    "zustand": "latest",
-    "zod": "latest"
+    "zod": "latest",
+    "zustand": "latest"
   },
   "devDependencies": {
     "@types/node": "latest",
     "@types/react": "latest",
     "@types/react-dom": "latest",
     "@types/three": "latest",
-    "typescript": "latest",
-    "tailwindcss": "^3.4.0",
+    "autoprefixer": "^10.4.0",
     "postcss": "^8.4.0",
-    "autoprefixer": "^10.4.0"
+    "tailwindcss": "^3.4.0",
+    "typescript": "latest"
   }
 }

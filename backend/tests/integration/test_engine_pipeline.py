@@ -349,6 +349,35 @@ class TestKnowledgeQuery:
         assert "supervisor" in agents_seen
 
 
+# ── 2b. Bridge user_message drives engine when installed ─────────────
+
+
+class TestBridgeUserMessage:
+    @pytest.mark.asyncio
+    async def test_bridge_user_message_runs_engine_and_returns_ai_response(self) -> None:
+        # Supervisor sequence: first call → "knowledge", second call → "end".
+        engine = _build_engine_with_agents(
+            supervisor_llm=_llm_seq(["knowledge", "end"]),
+            knowledge_llm=_llm("Torque spec is 25 Nm."),
+        )
+        set_engine(engine)
+
+        # Seed vehicle context so tool-backed agents have expected IDs.
+        session = bridge_mod.get_session("sess-bridge-chat")
+        session["diagnostic_state"] = _vehicle_state("sess-bridge-chat")
+
+        bus = EventBus()
+        result = await handle_user_message(
+            {"session_id": "sess-bridge-chat", "text": "Spark plug torque spec?"}, bus
+        )
+
+        assert result["status"] == "ok"
+        assert result["engine_error"] is None
+        ai = result["ai_response"]
+        assert ai["text"], "ai_response.text must be non-empty when engine is installed"
+        assert "25" in ai["text"]
+
+
 # ── 3. Sensor anomaly re-routes to diagnostic ───────────────────────
 
 
@@ -405,9 +434,9 @@ class TestSensorAnomalyReroute:
 class TestRecursionLimit:
     @pytest.mark.asyncio
     async def test_bridge_catches_recursion_limit(self) -> None:
-        # Supervisor always classifies as "knowledge". Knowledge agent
-        # always returns to supervisor. This is an infinite ping-pong
-        # that should hit the recursion limit inside 10 hops.
+        # Supervisor always classifies as "knowledge". Knowledge agent returns
+        # END on LLM/tool failure to prevent supervisor ↔ knowledge ping-pong
+        # from burning the recursion budget in production.
         engine = _build_engine_with_agents(
             supervisor_llm=_llm("knowledge"),
             knowledge_llm=_llm("I don't know."),
@@ -419,12 +448,9 @@ class TestRecursionLimit:
             {"session_id": "sess-loop", "text": "loop please"}, bus
         )
 
-        # The bridge MUST swallow the GraphRecursionError and surface it
-        # as an engine_error string. The client still receives a valid
-        # ai_response.
+        # The bridge should return promptly with a valid ai_response.
         assert result["status"] == "ok"
-        assert result["engine_error"] is not None
-        assert "max iterations" in result["engine_error"].lower()
+        assert result["engine_error"] is None
         assert "ai_response" in result
 
     def test_recursion_limit_constant(self) -> None:
@@ -451,3 +477,83 @@ class TestEngineNoneFallback:
             "method": "user_message",
             "received_chars": 5,
         }
+
+
+class TestNoLLMConfiguredFallback:
+    @pytest.mark.asyncio
+    async def test_scan_request_returns_non_empty_ai_response_without_llm(self) -> None:
+        tools = _real_tools()
+        engine = build_diagnostic_engine(
+            agents={
+                "supervisor": SupervisorAgent(llm=None, tools=tools),
+                "diagnostic": DiagnosticAgent(llm=None, tools=tools),
+                "troubleshoot": TroubleshootAgent(llm=None, tools=tools),
+                "sensor": SensorAgent(llm=None, tools=tools),
+                "knowledge": KnowledgeAgent(llm=None, tools=tools),
+            }
+        )
+        set_engine(engine)
+        set_vin_reader(lambda: "")
+        set_dtc_reader(
+            lambda: [
+                {
+                    "code": "P0301",
+                    "description": "Cyl 1 Misfire",
+                    "severity": "warning",
+                }
+            ]
+        )
+        set_pid_reader(lambda: [{"pid": "0C", "name": "rpm", "value": 780.0}])
+
+        session = bridge_mod.get_session("sess-no-llm-scan")
+        session["diagnostic_state"] = _vehicle_state("sess-no-llm-scan")
+
+        bus = EventBus()
+        result = await handle_scan_request(
+            {"session_id": "sess-no-llm-scan", "scan_type": "quick"}, bus
+        )
+
+        assert result["status"] == "ok"
+        assert result["engine_error"] is None
+        assert result["ai_response"]["text"].strip()
+        assert result["ai_response"]["next_agent"] == "END"
+
+    @pytest.mark.asyncio
+    async def test_user_message_returns_non_empty_ai_response_without_llm(self) -> None:
+        tools = _real_tools()
+        engine = build_diagnostic_engine(
+            agents={
+                "supervisor": SupervisorAgent(llm=None, tools=tools),
+                "diagnostic": DiagnosticAgent(llm=None, tools=tools),
+                "troubleshoot": TroubleshootAgent(llm=None, tools=tools),
+                "sensor": SensorAgent(llm=None, tools=tools),
+                "knowledge": KnowledgeAgent(llm=None, tools=tools),
+            }
+        )
+        set_engine(engine)
+
+        session = bridge_mod.get_session("sess-no-llm-chat")
+        seeded = _vehicle_state("sess-no-llm-chat")
+        seeded["diagnoses"] = [
+            {
+                "id": "diag-seeded",
+                "cause": "Likely spark plug wear in cylinder 1",
+                "summary": "Likely spark plug wear in cylinder 1",
+                "confidence": 0.78,
+                "affected_part_uids": ["PWR.ENG.IGN.CYLHEAD.SPARKPLUG.CYL1"],
+                "severity": "warning",
+                "recommended_action": "Inspect and replace spark plug if worn.",
+                "evidence": ["P0301 historical context"],
+                "alternatives": [],
+            }
+        ]
+        session["diagnostic_state"] = seeded
+
+        bus = EventBus()
+        result = await handle_user_message(
+            {"session_id": "sess-no-llm-chat", "text": "What should I do next?"}, bus
+        )
+
+        assert result["status"] == "ok"
+        assert result["engine_error"] is None
+        assert result["ai_response"]["text"].strip()

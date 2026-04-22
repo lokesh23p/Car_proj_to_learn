@@ -112,5 +112,9 @@ docker-compose.override.yml
 # ── IDE / Cursor ───────────────────────────────────────────
 .cursor/
 
+# ── blender info ───────────────────────────────────────────
 blender_custom_properties.json
 blender_objects.md
+
+# commit graph outputs, ignore the extraction cache
+graphify-out/cache/

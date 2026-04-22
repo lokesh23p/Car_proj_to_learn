@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import time
 from typing import Any
@@ -36,6 +37,10 @@ logger = logging.getLogger("autodiag.agents.troubleshoot")
 
 MAX_STEPS = 12
 DEFAULT_STEP_MINUTES = 5
+
+
+def _rag_disabled() -> bool:
+    return (os.getenv("AUTODIAG_DISABLE_RAG", "0").strip().lower() in {"1", "true", "yes", "on"})
 
 
 TROUBLESHOOT_PROMPT = """You are the repair specialist for an automotive AI.
@@ -128,7 +133,8 @@ class TroubleshootAgent(AgentInterface):
         steps = _normalize_steps(steps)
 
         state["repair_steps"] = steps
-        self._emit_3d_commands(state, steps)
+        if steps:
+            self.queue_step_commands(state, steps[0])
 
         state["next_agent"] = "END"
         state.setdefault("audit_log", []).append(
@@ -248,6 +254,9 @@ class TroubleshootAgent(AgentInterface):
     def _search_manual(
         self, diagnosis: dict[str, Any], profile_id: str
     ) -> list[dict[str, Any]]:
+        if _rag_disabled():
+            logger.info("troubleshoot.rag bypass enabled — skipping manual retrieval")
+            return []
         retriever = self.tools.get("rag_retriever")
         if retriever is None or not profile_id:
             return []
@@ -332,54 +341,55 @@ class TroubleshootAgent(AgentInterface):
             )
         return out
 
-    def _emit_3d_commands(
-        self, state: DiagnosticState, steps: list[dict[str, Any]]
-    ) -> None:
+    @staticmethod
+    def queue_step_commands(state: DiagnosticState, step: dict[str, Any]) -> None:
         commands = state.setdefault("pending_commands", [])  # type: ignore[typeddict-item]
-        for step in steps:
-            part_uids = list(step.get("part_uids") or [])
-            index = int(step.get("index") or 0)
-            action = step.get("3d_action", "highlight")
+        part_uids = list(step.get("part_uids") or [])
+        if not part_uids:
+            return
+        index = int(step.get("index") or 0)
 
-            if part_uids:
-                commands.append(
-                    {
-                        "method": "highlight_parts",
-                        "params": {
-                            "part_uids": part_uids,
-                            "severity": "info",
-                            "pulse_speed": 0.8,
-                            "step_index": index,
-                        },
-                    }
-                )
-
-            if action == "explode" and part_uids:
-                commands.append(
-                    {
-                        "method": "explode_to_part",
-                        "params": {
-                            "target_part_uid": part_uids[0],
-                            "up_to_step": index,
-                        },
-                    }
-                )
-            elif action == "focus" and part_uids:
-                commands.append(
-                    {
-                        "method": "focus_part",
-                        "params": {
-                            "part_uid": part_uids[0],
-                            "zoom_level": 0.5,
-                            "animate": True,
-                        },
-                    }
-                )
+        commands.append(
+            {
+                "method": "explode_to_part",
+                "params": {
+                    "target_part_uid": part_uids[0],
+                    "up_to_step": index,
+                },
+            }
+        )
+        commands.append(
+            {
+                "method": "highlight_parts",
+                "params": {
+                    "part_uids": part_uids,
+                    "severity": "high",
+                    "pulse_speed": 2.5,
+                    "step_index": index,
+                },
+            }
+        )
+        commands.append(
+            {
+                "method": "focus_part",
+                "params": {
+                    "part_uid": part_uids[0],
+                    "zoom_level": 0.6,
+                    "animate": True,
+                },
+            }
+        )
 
     def _finalize_no_diagnosis(
         self, state: DiagnosticState, start: float
     ) -> DiagnosticState:
-        state["next_agent"] = "supervisor"
+        # Route to diagnostic if DTCs are present (need analysis first).
+        # Route to END if there is nothing to work with at all.
+        # Never return to supervisor: it would re-fire the rule-based pre-filter
+        # and immediately re-route back here, creating an infinite loop.
+        dtcs = state.get("dtc_codes") or []
+        next_agent = "diagnostic" if dtcs else "END"
+        state["next_agent"] = next_agent
         state.setdefault("audit_log", []).append(
             {
                 "timestamp": start,
@@ -388,8 +398,8 @@ class TroubleshootAgent(AgentInterface):
                 "inputs": {},
                 "outputs": {
                     "step_count": 0,
-                    "next_agent": "supervisor",
-                    "note": "no diagnosis available — returning to supervisor",
+                    "next_agent": next_agent,
+                    "note": "no diagnosis available — routing to diagnostic" if dtcs else "no diagnosis available — terminating",
                 },
             }
         )

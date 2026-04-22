@@ -1,10 +1,11 @@
 import { create } from "zustand";
 import type * as THREE from "three";
 
-export type HighlightSeverity = "info" | "warning" | "critical";
+export type HighlightSeverity = "info" | "high" | "warning" | "critical";
 
 export const SEVERITY_COLORS: Record<HighlightSeverity, string> = {
   info: "#3b82f6",
+  high: "#f59e0b",
   warning: "#f59e0b",
   critical: "#ef4444",
 };
@@ -12,6 +13,7 @@ export const SEVERITY_COLORS: Record<HighlightSeverity, string> = {
 /** Default pulse speeds (Hz multipliers) when the backend doesn't specify one. */
 export const SEVERITY_SPEED: Record<HighlightSeverity, number> = {
   info: 1.0,
+  high: 2.5,
   warning: 2.0,
   critical: 4.0,
 };
@@ -77,6 +79,13 @@ interface SceneState {
   explodedStep: number | null;
   activeSequenceId: string | null;
   commandQueue: SceneCommand[];
+  /**
+   * True once all parts have finished lerping to their targets after the last
+   * explode step change. ExplodedView sets this false when a new step begins
+   * and true when the animation frame reports all parts settled.
+   * WorkflowPanel reads this to gate the "Next Step" button.
+   */
+  animationSettled: boolean;
 
   setVehicleId: (id: string | null) => void;
   setPartRegistry: (registry: Map<string, PartEntry>) => void;
@@ -84,13 +93,18 @@ interface SceneState {
   toggleXrayMode: () => void;
   queueCommand: (cmd: SceneCommand) => void;
   consumeCommand: () => SceneCommand | undefined;
+  setAnimationSettled: (settled: boolean) => void;
   applyHighlights: (
     partUids: string[],
     severity: HighlightSeverity,
     pulseSpeed: number,
   ) => void;
-  /** Convenience: pick the default pulse speed from SEVERITY_SPEED. */
-  highlightParts: (partUids: string[], severity: HighlightSeverity) => void;
+  /** Convenience: pick default pulse speed unless explicitly provided. */
+  highlightParts: (
+    partUids: string[],
+    severity: HighlightSeverity,
+    pulseSpeed?: number,
+  ) => void;
   clearHighlights: () => void;
   selectPart: (uid: string | null) => void;
   setHoveredPart: (uid: string | null) => void;
@@ -116,8 +130,9 @@ export const useSceneStore = create<SceneState>((set, get) => ({
   focusTarget: null,
   cameraResetNonce: 0,
   explodedStep: null,
-  activeSequenceId: "spark_plug_cyl1",
+  activeSequenceId: null,
   commandQueue: [],
+  animationSettled: true,
 
   setVehicleId: (id) => set({ vehicleId: id }),
 
@@ -128,6 +143,8 @@ export const useSceneStore = create<SceneState>((set, get) => ({
   toggleXrayMode: () => set((s) => ({ xrayMode: !s.xrayMode })),
 
   queueCommand: (cmd) => set((s) => ({ commandQueue: [...s.commandQueue, cmd] })),
+
+  setAnimationSettled: (settled) => set({ animationSettled: settled }),
 
   consumeCommand: () => {
     const queue = get().commandQueue;
@@ -147,8 +164,12 @@ export const useSceneStore = create<SceneState>((set, get) => ({
       return { highlights: next };
     }),
 
-  highlightParts: (partUids, severity) =>
-    get().applyHighlights(partUids, severity, SEVERITY_SPEED[severity]),
+  highlightParts: (partUids, severity, pulseSpeed) =>
+    get().applyHighlights(
+      partUids,
+      severity,
+      pulseSpeed ?? SEVERITY_SPEED[severity],
+    ),
 
   clearHighlights: () => set({ highlights: new Map() }),
 
@@ -196,5 +217,6 @@ export const useSceneStore = create<SceneState>((set, get) => ({
       explodedStep: null,
       activeSequenceId: null,
       commandQueue: [],
+      animationSettled: true,
     }),
 }));

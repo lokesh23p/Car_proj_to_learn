@@ -227,10 +227,13 @@ class TestKnowledgeAgentWiring:
 
 class TestKnowledgeAgentNoMatch:
     @pytest.mark.asyncio
-    async def test_no_relevant_docs_uses_no_match_answer(
+    async def test_no_relevant_docs_routes_to_END_not_supervisor(
         self, retriever: RagRetriever
     ) -> None:
-        # Question the fixture corpus can't answer
+        """When retrieval returns [] silently, route to END.
+        Returning to supervisor causes an infinite supervisor ↔ knowledge
+        ping-pong: the supervisor re-classifies the same message as 'knowledge'
+        every time because it has no memory of already having tried this agent."""
         llm = _llm_returning_text("(should not be called)")
         agent = KnowledgeAgent(llm=llm, tools={"rag_retriever": retriever})
         state = _state_with_question("Explain quantum entanglement warp drive")
@@ -240,23 +243,28 @@ class TestKnowledgeAgentNoMatch:
         assert msg["content"] == NO_MATCH_ANSWER
         assert msg["citations"] == []
 
-        # LLM should NOT have been called — retrieval was empty
+        # LLM must NOT be called — retrieval was empty
         llm.complete.assert_not_called()
 
         entry = result["audit_log"][-1]
         assert entry["outputs"]["text_hits"] == 0
         assert entry["outputs"]["citation_count"] == 0
-        assert result["next_agent"] == "supervisor"
+        # llm_error must be set so the routing formula picks END
+        assert entry["outputs"]["llm_error"] == "no_references_found"
+        assert result["next_agent"] == "END"
 
     @pytest.mark.asyncio
-    async def test_no_messages_graceful(self, retriever: RagRetriever) -> None:
+    async def test_no_messages_routes_to_END(self, retriever: RagRetriever) -> None:
+        """No user message → route to END (not supervisor).
+        Bouncing to supervisor when there is no question to answer would cause
+        a supervisor ↔ knowledge loop whenever DEFAULT_INTENT='knowledge' fires."""
         agent = KnowledgeAgent(
             llm=_llm_returning_text("x"), tools={"rag_retriever": retriever}
         )
         state = empty_state("s")
         state["vehicle_profile_id"] = "toyota_corolla_2020"
         result = await agent.execute(state)
-        assert result["next_agent"] == "supervisor"
+        assert result["next_agent"] == "END"
         assert result["audit_log"][-1]["outputs"]["note"].startswith("no user message")
 
 
@@ -275,7 +283,8 @@ class TestKnowledgeAgentLLMFailure:
         result = await agent.execute(state)
 
         msg = result["messages"][-1]
-        # The answer is empty-on-fail, but citations still attached from retrieval
+        assert "Fallback mode" in msg["content"]
+        assert "25" in msg["content"] or "reference snippet" in msg["content"].lower()
         assert msg["citations"]
         entry = result["audit_log"][-1]
         assert entry["outputs"]["llm_error"] is not None

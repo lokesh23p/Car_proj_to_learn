@@ -1,0 +1,615 @@
+{
+  "$schema": "https://autodiag.dev/schemas/dtc-mesh-map.v1.json",
+  "schema_version": 1,
+  "asset_id": "generic_dev_vehicle",
+  "generated_for": "Generic DevSedan (2020-2030)",
+  "severity_levels": ["info", "warning", "critical"],
+  "dtcs": {
+    "P0016": {
+      "description": "Crankshaft/Camshaft Timing Misalignment (Bank 1, Intake)",
+      "severity": "warning",
+      "system": "powertrain.engine.valvetrain",
+      "part_uids": ["PWR.ENG.VLV.CAMPULLEY.1"],
+      "primary_part_uid": "PWR.ENG.VLV.CAMPULLEY.1",
+      "co_occurs_with": ["P0340", "P0335"]
+    },
+    "P0017": {
+      "description": "Crankshaft/Camshaft Timing Misalignment (Bank 1, Exhaust)",
+      "severity": "warning",
+      "system": "powertrain.engine.valvetrain",
+      "part_uids": ["PWR.ENG.VLV.CAMPULLEY.2"],
+      "primary_part_uid": "PWR.ENG.VLV.CAMPULLEY.2",
+      "co_occurs_with": ["P0345", "P0336"]
+    },
+    "P0101": {
+      "description": "Mass Air Flow Sensor Range/Performance",
+      "severity": "warning",
+      "system": "powertrain.fuel.intake",
+      "part_uids": [
+        "PWR.FUEL.INTK.AIRCLEANER",
+        "PWR.FUEL.INTK.AIRFILTER"
+      ],
+      "primary_part_uid": "PWR.FUEL.INTK.AIRCLEANER",
+      "co_occurs_with": ["P0171", "P0174"]
+    },
+    "P0120": {
+      "description": "Throttle/Pedal Position Sensor Circuit Malfunction",
+      "severity": "warning",
+      "system": "powertrain.fuel.throttle",
+      "part_uids": ["PWR.FUEL.THRT.TPS"],
+      "primary_part_uid": "PWR.FUEL.THRT.TPS",
+      "co_occurs_with": ["P0121", "P0507"]
+    },
+    "P0121": {
+      "description": "Throttle/Pedal Position Sensor Range/Performance",
+      "severity": "warning",
+      "system": "powertrain.fuel.throttle",
+      "part_uids": [
+        "PWR.FUEL.THRT.TPS",
+        "PWR.FUEL.THRT.THROTTLE_BODY"
+      ],
+      "primary_part_uid": "PWR.FUEL.THRT.TPS",
+      "co_occurs_with": ["P0120", "P0507"]
+    },
+    "P0122": {
+      "description": "Throttle Position Sensor Circuit Low Input",
+      "severity": "warning",
+      "system": "powertrain.fuel.throttle",
+      "part_uids": ["PWR.FUEL.THRT.TPS"],
+      "primary_part_uid": "PWR.FUEL.THRT.TPS",
+      "co_occurs_with": ["P0120", "P0121"]
+    },
+    "P0123": {
+      "description": "Throttle Position Sensor Circuit High Input",
+      "severity": "warning",
+      "system": "powertrain.fuel.throttle",
+      "part_uids": ["PWR.FUEL.THRT.TPS"],
+      "primary_part_uid": "PWR.FUEL.THRT.TPS",
+      "co_occurs_with": ["P0120", "P0121"]
+    },
+    "P0125": {
+      "description": "Insufficient Coolant Temperature for Closed Loop Fuel Control",
+      "severity": "warning",
+      "system": "powertrain.engine.cooling",
+      "part_uids": ["PWR.COOL.THERM.THERMOSTAT"],
+      "primary_part_uid": "PWR.COOL.THERM.THERMOSTAT",
+      "co_occurs_with": ["P0128"]
+    },
+    "P0128": {
+      "description": "Coolant Thermostat Temperature Below Regulating Range",
+      "severity": "warning",
+      "system": "powertrain.engine.cooling",
+      "part_uids": [
+        "PWR.COOL.THERM.THERMOSTAT",
+        "PWR.COOL.THERM.HOUSING",
+        "PWR.COOL.RAD.RADIATOR",
+        "PWR.COOL.HOSE.UPPER_RAD",
+        "PWR.COOL.HOSE.LOWER_RAD",
+        "PWR.COOL.PUMP.WATERPUMP",
+        "PWR.COOL.HTR.CORE",
+        "PWR.COOL.TANK.EXPANSION"
+      ],
+      "primary_part_uid": "PWR.COOL.THERM.THERMOSTAT",
+      "co_occurs_with": ["P0125", "P0217"]
+    },
+    "P0130": {
+      "description": "O2 Sensor Circuit Malfunction (Bank 1, Sensor 1)",
+      "severity": "warning",
+      "system": "powertrain.exhaust.sensors",
+      "part_uids": ["PWR.EXH.SENS.O2"],
+      "primary_part_uid": "PWR.EXH.SENS.O2",
+      "co_occurs_with": ["P0171", "P0420"]
+    },
+    "P0131": {
+      "description": "O2 Sensor Circuit Low Voltage (Bank 1, Sensor 1)",
+      "severity": "warning",
+      "system": "powertrain.exhaust.sensors",
+      "part_uids": ["PWR.EXH.SENS.O2"],
+      "primary_part_uid": "PWR.EXH.SENS.O2",
+      "co_occurs_with": ["P0171", "P0130"]
+    },
+    "P0132": {
+      "description": "O2 Sensor Circuit High Voltage (Bank 1, Sensor 1)",
+      "severity": "warning",
+      "system": "powertrain.exhaust.sensors",
+      "part_uids": ["PWR.EXH.SENS.O2"],
+      "primary_part_uid": "PWR.EXH.SENS.O2",
+      "co_occurs_with": ["P0172", "P0130"]
+    },
+    "P0133": {
+      "description": "O2 Sensor Circuit Slow Response (Bank 1, Sensor 1)",
+      "severity": "warning",
+      "system": "powertrain.exhaust.sensors",
+      "part_uids": ["PWR.EXH.SENS.O2"],
+      "primary_part_uid": "PWR.EXH.SENS.O2",
+      "co_occurs_with": ["P0420", "P0130"]
+    },
+    "P0134": {
+      "description": "O2 Sensor Circuit No Activity Detected (Bank 1, Sensor 1)",
+      "severity": "warning",
+      "system": "powertrain.exhaust.sensors",
+      "part_uids": ["PWR.EXH.SENS.O2"],
+      "primary_part_uid": "PWR.EXH.SENS.O2",
+      "co_occurs_with": ["P0420", "P0130"]
+    },
+    "P0171": {
+      "description": "System Too Lean (Bank 1)",
+      "severity": "warning",
+      "system": "powertrain.fuel.delivery",
+      "part_uids": [
+        "PWR.ENG.CYLHD.HEAD",
+        "PWR.ENG.CYLHD.COVER",
+        "PWR.ENG.GSKT.EXH_MANIFOLD",
+        "PWR.ENG.GSKT.INT_MANIFOLD",
+        "PWR.EXH.MAN.MANIFOLD",
+        "PWR.FUEL.INTK.AIRCLEANER",
+        "PWR.FUEL.INTK.AIRFILTER",
+        "PWR.FUEL.DEL.FILTER",
+        "PWR.FUEL.INJ.ASSEMBLY",
+        "PWR.FUEL.INTK.MANIFOLD",
+        "PWR.FUEL.INTK.THRT_TO_CLEANER"
+      ],
+      "primary_part_uid": "PWR.FUEL.INTK.MANIFOLD",
+      "co_occurs_with": ["P0174", "P0101", "P0420"]
+    },
+    "P0172": {
+      "description": "System Too Rich (Bank 1)",
+      "severity": "warning",
+      "system": "powertrain.fuel.delivery",
+      "part_uids": [
+        "PWR.ENG.CYLHD.HEAD",
+        "PWR.FUEL.INJ.ASSEMBLY"
+      ],
+      "primary_part_uid": "PWR.FUEL.INJ.ASSEMBLY",
+      "co_occurs_with": ["P0420", "P0132"]
+    },
+    "P0174": {
+      "description": "System Too Lean (Bank 2)",
+      "severity": "warning",
+      "system": "powertrain.fuel.delivery",
+      "part_uids": [
+        "PWR.ENG.GSKT.INT_MANIFOLD",
+        "PWR.FUEL.INTK.AIRFILTER",
+        "PWR.FUEL.INTK.MANIFOLD"
+      ],
+      "primary_part_uid": "PWR.FUEL.INTK.MANIFOLD",
+      "co_occurs_with": ["P0171", "P0101"]
+    },
+    "P0190": {
+      "description": "Fuel Rail Pressure Sensor Circuit Malfunction",
+      "severity": "warning",
+      "system": "powertrain.fuel.delivery",
+      "part_uids": [
+        "PWR.FUEL.DEL.FILTER",
+        "PWR.FUEL.DEL.PRESSURE_REG"
+      ],
+      "primary_part_uid": "PWR.FUEL.DEL.PRESSURE_REG",
+      "co_occurs_with": ["P0191", "P0193"]
+    },
+    "P0191": {
+      "description": "Fuel Rail Pressure Sensor Range/Performance",
+      "severity": "warning",
+      "system": "powertrain.fuel.delivery",
+      "part_uids": ["PWR.FUEL.DEL.PRESSURE_REG"],
+      "primary_part_uid": "PWR.FUEL.DEL.PRESSURE_REG",
+      "co_occurs_with": ["P0190", "P0193"]
+    },
+    "P0193": {
+      "description": "Fuel Rail Pressure Sensor Circuit High Input",
+      "severity": "warning",
+      "system": "powertrain.fuel.delivery",
+      "part_uids": ["PWR.FUEL.DEL.PRESSURE_REG"],
+      "primary_part_uid": "PWR.FUEL.DEL.PRESSURE_REG",
+      "co_occurs_with": ["P0190", "P0191"]
+    },
+    "P0201": {
+      "description": "Injector Circuit Open - Cylinder 1",
+      "severity": "warning",
+      "system": "powertrain.fuel.injection",
+      "part_uids": ["PWR.FUEL.INJ.ASSEMBLY"],
+      "primary_part_uid": "PWR.FUEL.INJ.ASSEMBLY",
+      "co_occurs_with": ["P0300", "P0301"]
+    },
+    "P0202": {
+      "description": "Injector Circuit Open - Cylinder 2",
+      "severity": "warning",
+      "system": "powertrain.fuel.injection",
+      "part_uids": ["PWR.FUEL.INJ.ASSEMBLY"],
+      "primary_part_uid": "PWR.FUEL.INJ.ASSEMBLY",
+      "co_occurs_with": ["P0300", "P0302"]
+    },
+    "P0203": {
+      "description": "Injector Circuit Open - Cylinder 3",
+      "severity": "warning",
+      "system": "powertrain.fuel.injection",
+      "part_uids": ["PWR.FUEL.INJ.ASSEMBLY"],
+      "primary_part_uid": "PWR.FUEL.INJ.ASSEMBLY",
+      "co_occurs_with": ["P0300", "P0303"]
+    },
+    "P0204": {
+      "description": "Injector Circuit Open - Cylinder 4",
+      "severity": "warning",
+      "system": "powertrain.fuel.injection",
+      "part_uids": ["PWR.FUEL.INJ.ASSEMBLY"],
+      "primary_part_uid": "PWR.FUEL.INJ.ASSEMBLY",
+      "co_occurs_with": ["P0300", "P0304"]
+    },
+    "P0217": {
+      "description": "Engine Coolant Over Temperature Condition",
+      "severity": "critical",
+      "system": "powertrain.engine.cooling",
+      "part_uids": [
+        "PWR.COOL.RAD.RADIATOR",
+        "PWR.COOL.PUMP.WATERPUMP"
+      ],
+      "primary_part_uid": "PWR.COOL.RAD.RADIATOR",
+      "co_occurs_with": ["P0128", "P0480"]
+    },
+    "P0230": {
+      "description": "Fuel Pump Primary Circuit Malfunction",
+      "severity": "warning",
+      "system": "powertrain.fuel.delivery",
+      "part_uids": ["PWR.FUEL.DEL.PUMP"],
+      "primary_part_uid": "PWR.FUEL.DEL.PUMP",
+      "co_occurs_with": ["P0231", "P0232"]
+    },
+    "P0231": {
+      "description": "Fuel Pump Secondary Circuit Low",
+      "severity": "warning",
+      "system": "powertrain.fuel.delivery",
+      "part_uids": ["PWR.FUEL.DEL.PUMP"],
+      "primary_part_uid": "PWR.FUEL.DEL.PUMP",
+      "co_occurs_with": ["P0230", "P0232"]
+    },
+    "P0232": {
+      "description": "Fuel Pump Secondary Circuit High",
+      "severity": "warning",
+      "system": "powertrain.fuel.delivery",
+      "part_uids": ["PWR.FUEL.DEL.PUMP"],
+      "primary_part_uid": "PWR.FUEL.DEL.PUMP",
+      "co_occurs_with": ["P0230", "P0231"]
+    },
+    "P0300": {
+      "description": "Random/Multiple Cylinder Misfire Detected",
+      "severity": "critical",
+      "system": "powertrain.engine.ignition",
+      "part_uids": [
+        "PWR.ENG.CRNK.CRANKSHAFT",
+        "PWR.ENG.CYLHD.HEAD",
+        "PWR.ENG.BLK.BLOCK",
+        "PWR.ENG.GSKT.INT_MANIFOLD",
+        "PWR.ENG.PST.PISTON.CYL1",
+        "PWR.ENG.PST.PISTON.CYL2",
+        "PWR.ENG.PST.PISTON.CYL3",
+        "PWR.ENG.PST.PISTON.CYL4",
+        "PWR.ENG.VLV.ROCKERAXLE.1",
+        "PWR.ENG.VLV.ROCKERAXLE.2",
+        "PWR.FUEL.INTK.MANIFOLD"
+      ],
+      "primary_part_uid": "PWR.ENG.CYLHD.HEAD",
+      "co_occurs_with": ["P0301", "P0302", "P0303", "P0304", "P0171"]
+    },
+    "P0301": {
+      "description": "Cylinder 1 Misfire Detected",
+      "severity": "warning",
+      "system": "powertrain.engine.ignition",
+      "part_uids": [
+        "PWR.ENG.PST.PISTON.CYL1",
+        "PWR.ENG.IGN.SPARKPLUG.CYL1"
+      ],
+      "primary_part_uid": "PWR.ENG.IGN.SPARKPLUG.CYL1",
+      "co_occurs_with": ["P0300", "P0171", "P0201"]
+    },
+    "P0302": {
+      "description": "Cylinder 2 Misfire Detected",
+      "severity": "warning",
+      "system": "powertrain.engine.ignition",
+      "part_uids": [
+        "PWR.ENG.PST.PISTON.CYL2",
+        "PWR.ENG.IGN.SPARKPLUG.CYL2"
+      ],
+      "primary_part_uid": "PWR.ENG.IGN.SPARKPLUG.CYL2",
+      "co_occurs_with": ["P0300", "P0171", "P0202"]
+    },
+    "P0303": {
+      "description": "Cylinder 3 Misfire Detected",
+      "severity": "warning",
+      "system": "powertrain.engine.ignition",
+      "part_uids": [
+        "PWR.ENG.PST.PISTON.CYL3",
+        "PWR.ENG.IGN.SPARKPLUG.CYL3"
+      ],
+      "primary_part_uid": "PWR.ENG.IGN.SPARKPLUG.CYL3",
+      "co_occurs_with": ["P0300", "P0171", "P0203"]
+    },
+    "P0304": {
+      "description": "Cylinder 4 Misfire Detected",
+      "severity": "warning",
+      "system": "powertrain.engine.ignition",
+      "part_uids": [
+        "PWR.ENG.PST.PISTON.CYL4",
+        "PWR.ENG.IGN.SPARKPLUG.CYL4"
+      ],
+      "primary_part_uid": "PWR.ENG.IGN.SPARKPLUG.CYL4",
+      "co_occurs_with": ["P0300", "P0171", "P0204"]
+    },
+    "P0335": {
+      "description": "Crankshaft Position Sensor 'A' Circuit Malfunction",
+      "severity": "warning",
+      "system": "powertrain.engine.crankshaft",
+      "part_uids": ["PWR.ENG.CRNK.CRANKSHAFT"],
+      "primary_part_uid": "PWR.ENG.CRNK.CRANKSHAFT",
+      "co_occurs_with": ["P0336", "P0340", "P0300"]
+    },
+    "P0336": {
+      "description": "Crankshaft Position Sensor 'A' Circuit Range/Performance",
+      "severity": "warning",
+      "system": "powertrain.engine.crankshaft",
+      "part_uids": ["PWR.ENG.CRNK.CRANKSHAFT"],
+      "primary_part_uid": "PWR.ENG.CRNK.CRANKSHAFT",
+      "co_occurs_with": ["P0335", "P0300"]
+    },
+    "P0340": {
+      "description": "Camshaft Position Sensor 'A' Circuit (Bank 1 or Single Sensor)",
+      "severity": "warning",
+      "system": "powertrain.engine.valvetrain",
+      "part_uids": ["PWR.ENG.VLV.CAMPULLEY.1"],
+      "primary_part_uid": "PWR.ENG.VLV.CAMPULLEY.1",
+      "co_occurs_with": ["P0016", "P0335"]
+    },
+    "P0345": {
+      "description": "Camshaft Position Sensor 'A' Circuit (Bank 2)",
+      "severity": "warning",
+      "system": "powertrain.engine.valvetrain",
+      "part_uids": ["PWR.ENG.VLV.CAMPULLEY.2"],
+      "primary_part_uid": "PWR.ENG.VLV.CAMPULLEY.2",
+      "co_occurs_with": ["P0017", "P0336"]
+    },
+    "P0351": {
+      "description": "Ignition Coil 'A' Primary/Secondary Circuit Malfunction",
+      "severity": "warning",
+      "system": "powertrain.engine.ignition",
+      "part_uids": ["PWR.ENG.IGN.SPARKPLUG.CYL1"],
+      "primary_part_uid": "PWR.ENG.IGN.SPARKPLUG.CYL1",
+      "co_occurs_with": ["P0301", "P0300"]
+    },
+    "P0352": {
+      "description": "Ignition Coil 'B' Primary/Secondary Circuit Malfunction",
+      "severity": "warning",
+      "system": "powertrain.engine.ignition",
+      "part_uids": ["PWR.ENG.IGN.SPARKPLUG.CYL2"],
+      "primary_part_uid": "PWR.ENG.IGN.SPARKPLUG.CYL2",
+      "co_occurs_with": ["P0302", "P0300"]
+    },
+    "P0353": {
+      "description": "Ignition Coil 'C' Primary/Secondary Circuit Malfunction",
+      "severity": "warning",
+      "system": "powertrain.engine.ignition",
+      "part_uids": ["PWR.ENG.IGN.SPARKPLUG.CYL3"],
+      "primary_part_uid": "PWR.ENG.IGN.SPARKPLUG.CYL3",
+      "co_occurs_with": ["P0303", "P0300"]
+    },
+    "P0354": {
+      "description": "Ignition Coil 'D' Primary/Secondary Circuit Malfunction",
+      "severity": "warning",
+      "system": "powertrain.engine.ignition",
+      "part_uids": ["PWR.ENG.IGN.SPARKPLUG.CYL4"],
+      "primary_part_uid": "PWR.ENG.IGN.SPARKPLUG.CYL4",
+      "co_occurs_with": ["P0304", "P0300"]
+    },
+    "P0410": {
+      "description": "Secondary Air Injection System Malfunction",
+      "severity": "info",
+      "system": "powertrain.exhaust.air_injection",
+      "part_uids": [
+        "PWR.EXH.AIRJ.TUBE.L",
+        "PWR.EXH.AIRJ.TUBE.R"
+      ],
+      "primary_part_uid": "PWR.EXH.AIRJ.TUBE.L",
+      "co_occurs_with": ["P0411"]
+    },
+    "P0411": {
+      "description": "Secondary Air Injection System Incorrect Flow Detected",
+      "severity": "info",
+      "system": "powertrain.exhaust.air_injection",
+      "part_uids": [
+        "PWR.EXH.AIRJ.TUBE.L",
+        "PWR.EXH.AIRJ.TUBE.R"
+      ],
+      "primary_part_uid": "PWR.EXH.AIRJ.TUBE.R",
+      "co_occurs_with": ["P0410"]
+    },
+    "P0420": {
+      "description": "Catalyst System Efficiency Below Threshold (Bank 1)",
+      "severity": "warning",
+      "system": "powertrain.exhaust.aftertreatment",
+      "part_uids": [
+        "PWR.ENG.GSKT.EXH_MANIFOLD",
+        "PWR.EXH.CAT.CONVERTER.L",
+        "PWR.EXH.CAT.CONVERTER.R",
+        "PWR.EXH.MAN.MANIFOLD",
+        "PWR.EXH.CAT.MATTING.L",
+        "PWR.EXH.CAT.MATTING.R",
+        "PWR.EXH.CAT.SUBSTRATE.L",
+        "PWR.EXH.CAT.SUBSTRATE.R"
+      ],
+      "primary_part_uid": "PWR.EXH.CAT.CONVERTER.L",
+      "co_occurs_with": ["P0430", "P0171", "P0130"]
+    },
+    "P0430": {
+      "description": "Catalyst System Efficiency Below Threshold (Bank 2)",
+      "severity": "warning",
+      "system": "powertrain.exhaust.aftertreatment",
+      "part_uids": [
+        "PWR.EXH.CAT.CONVERTER.L",
+        "PWR.EXH.CAT.CONVERTER.R"
+      ],
+      "primary_part_uid": "PWR.EXH.CAT.CONVERTER.R",
+      "co_occurs_with": ["P0420"]
+    },
+    "P0440": {
+      "description": "Evaporative Emission System Malfunction",
+      "severity": "info",
+      "system": "powertrain.fuel.evap",
+      "part_uids": [
+        "PWR.FUEL.EVAP.CANISTER",
+        "PWR.FUEL.EVAP.VENT_LINE"
+      ],
+      "primary_part_uid": "PWR.FUEL.EVAP.CANISTER",
+      "co_occurs_with": ["P0442", "P0446"]
+    },
+    "P0441": {
+      "description": "Evaporative Emission System Incorrect Purge Flow",
+      "severity": "info",
+      "system": "powertrain.fuel.evap",
+      "part_uids": ["PWR.FUEL.EVAP.CANISTER"],
+      "primary_part_uid": "PWR.FUEL.EVAP.CANISTER",
+      "co_occurs_with": ["P0440", "P0446"]
+    },
+    "P0442": {
+      "description": "Evaporative Emission System Small Leak Detected",
+      "severity": "info",
+      "system": "powertrain.fuel.evap",
+      "part_uids": [
+        "PWR.FUEL.EVAP.CANISTER",
+        "PWR.FUEL.DEL.FILLER_NECK",
+        "PWR.FUEL.DEL.TANK"
+      ],
+      "primary_part_uid": "PWR.FUEL.DEL.FILLER_NECK",
+      "co_occurs_with": ["P0440", "P0446", "P0452"]
+    },
+    "P0446": {
+      "description": "Evaporative Emission System Vent Control Circuit Malfunction",
+      "severity": "info",
+      "system": "powertrain.fuel.evap",
+      "part_uids": [
+        "PWR.FUEL.EVAP.CANISTER",
+        "PWR.FUEL.EVAP.VENT_LINE"
+      ],
+      "primary_part_uid": "PWR.FUEL.EVAP.VENT_LINE",
+      "co_occurs_with": ["P0440", "P0441"]
+    },
+    "P0452": {
+      "description": "Evaporative Emission System Pressure Sensor Low Input",
+      "severity": "info",
+      "system": "powertrain.fuel.evap",
+      "part_uids": ["PWR.FUEL.DEL.TANK"],
+      "primary_part_uid": "PWR.FUEL.DEL.TANK",
+      "co_occurs_with": ["P0442", "P0453"]
+    },
+    "P0453": {
+      "description": "Evaporative Emission System Pressure Sensor High Input",
+      "severity": "info",
+      "system": "powertrain.fuel.evap",
+      "part_uids": ["PWR.FUEL.DEL.TANK"],
+      "primary_part_uid": "PWR.FUEL.DEL.TANK",
+      "co_occurs_with": ["P0442", "P0452"]
+    },
+    "P0480": {
+      "description": "Cooling Fan Relay 1 Control Circuit Malfunction",
+      "severity": "warning",
+      "system": "powertrain.engine.cooling",
+      "part_uids": ["PWR.COOL.RAD.FAN"],
+      "primary_part_uid": "PWR.COOL.RAD.FAN",
+      "co_occurs_with": ["P0481", "P0217"]
+    },
+    "P0481": {
+      "description": "Cooling Fan Relay 2 Control Circuit Malfunction",
+      "severity": "warning",
+      "system": "powertrain.engine.cooling",
+      "part_uids": ["PWR.COOL.RAD.FAN"],
+      "primary_part_uid": "PWR.COOL.RAD.FAN",
+      "co_occurs_with": ["P0480", "P0217"]
+    },
+    "P0506": {
+      "description": "Idle Air Control System RPM Lower Than Expected",
+      "severity": "info",
+      "system": "powertrain.fuel.throttle",
+      "part_uids": ["PWR.FUEL.THRT.THROTTLE_BODY"],
+      "primary_part_uid": "PWR.FUEL.THRT.THROTTLE_BODY",
+      "co_occurs_with": ["P0507", "P0171"]
+    },
+    "P0507": {
+      "description": "Idle Air Control System RPM Higher Than Expected",
+      "severity": "info",
+      "system": "powertrain.fuel.throttle",
+      "part_uids": ["PWR.FUEL.THRT.THROTTLE_BODY"],
+      "primary_part_uid": "PWR.FUEL.THRT.THROTTLE_BODY",
+      "co_occurs_with": ["P0506", "P0121"]
+    },
+    "P0520": {
+      "description": "Engine Oil Pressure Sensor/Switch Circuit Malfunction",
+      "severity": "critical",
+      "system": "powertrain.engine.lubrication",
+      "part_uids": [
+        "PWR.ENG.BLK.BLOCK",
+        "PWR.ENG.LUB.OILPAN"
+      ],
+      "primary_part_uid": "PWR.ENG.BLK.BLOCK",
+      "co_occurs_with": ["P0524"]
+    },
+    "P0524": {
+      "description": "Engine Oil Pressure Too Low",
+      "severity": "critical",
+      "system": "powertrain.engine.lubrication",
+      "part_uids": ["PWR.ENG.LUB.OILPAN"],
+      "primary_part_uid": "PWR.ENG.LUB.OILPAN",
+      "co_occurs_with": ["P0520"]
+    },
+    "C0035": {
+      "description": "Front Left Wheel Speed Sensor Circuit Malfunction",
+      "severity": "critical",
+      "system": "chassis.brakes.abs",
+      "part_uids": [
+        "CHS.BRK.HYD.RESERVOIR",
+        "CHS.BRK.DISC.CALIPER.FL",
+        "CHS.BRK.DISC.CALIPER.FR",
+        "CHS.BRK.DISC.ROTOR.FL",
+        "CHS.BRK.DISC.ROTOR.FR",
+        "CHS.BRK.HYD.MASTER_CYL",
+        "BDY.EXT.WHL.FL",
+        "BDY.EXT.WHL.FR"
+      ],
+      "primary_part_uid": "CHS.BRK.DISC.ROTOR.FL",
+      "co_occurs_with": ["C0040", "C0045"]
+    },
+    "C0040": {
+      "description": "Front Left Wheel Speed Sensor Signal Erratic",
+      "severity": "critical",
+      "system": "chassis.brakes.abs",
+      "part_uids": ["CHS.BRK.DISC.CALIPER.FL"],
+      "primary_part_uid": "CHS.BRK.DISC.CALIPER.FL",
+      "co_occurs_with": ["C0035"]
+    },
+    "C0045": {
+      "description": "Front Right Wheel Speed Sensor Signal Erratic",
+      "severity": "critical",
+      "system": "chassis.brakes.abs",
+      "part_uids": ["CHS.BRK.DISC.CALIPER.FR"],
+      "primary_part_uid": "CHS.BRK.DISC.CALIPER.FR",
+      "co_occurs_with": ["C0035"]
+    },
+    "C0050": {
+      "description": "Rear Left Wheel Speed Sensor Circuit Malfunction",
+      "severity": "critical",
+      "system": "chassis.brakes.abs",
+      "part_uids": [
+        "CHS.BRK.DRUM.BRAKE.RL",
+        "BDY.EXT.WHL.RL"
+      ],
+      "primary_part_uid": "CHS.BRK.DRUM.BRAKE.RL",
+      "co_occurs_with": ["C0055"]
+    },
+    "C0055": {
+      "description": "Rear Right Wheel Speed Sensor Circuit Malfunction",
+      "severity": "critical",
+      "system": "chassis.brakes.abs",
+      "part_uids": [
+        "CHS.BRK.DRUM.BRAKE.RR",
+        "BDY.EXT.WHL.RR"
+      ],
+      "primary_part_uid": "CHS.BRK.DRUM.BRAKE.RR",
+      "co_occurs_with": ["C0050"]
+    }
+  }
+}

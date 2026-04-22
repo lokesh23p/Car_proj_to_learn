@@ -23,6 +23,7 @@ Pipeline (per ``langgraph-agents`` skill §"Topology"):
 from __future__ import annotations
 
 import logging
+import os
 import re
 import time
 from typing import Any
@@ -39,6 +40,10 @@ NO_MATCH_ANSWER = (
     "I couldn't find this in the available manuals. Try rephrasing, or "
     "scan the vehicle for additional context."
 )
+
+
+def _rag_disabled() -> bool:
+    return (os.getenv("AUTODIAG_DISABLE_RAG", "0").strip().lower() in {"1", "true", "yes", "on"})
 
 # Query-type → dispatch keyword sets (task §1 classification spec)
 _SPEC_KEYWORDS = (
@@ -99,21 +104,55 @@ class KnowledgeAgent(AgentInterface):
         query_type = _classify_query_type(question)
         vehicle = state.get("vehicle_profile_id") or ""
 
-        retriever = self._resolve_retriever()
-        text_hits, diagram_hits, torque_hits = await self._retrieve(
-            retriever, question, vehicle, query_type
-        )
+        rag_disabled = _rag_disabled()
+        retriever = None if rag_disabled else self._resolve_retriever()
+        if rag_disabled:
+            logger.info("knowledge.rag bypass enabled — skipping retriever/manual lookups")
+        retrieval_error: str | None = None
+        if retriever is None or not vehicle:
+            # Without a retriever or vehicle context we cannot answer deterministically.
+            # Treat this as a fail-soft runtime error and terminate to avoid
+            # supervisor ↔ knowledge ping-pong loops.
+            text_hits, diagram_hits, torque_hits = [], [], []
+            retrieval_blocked = True
+        else:
+            retrieval_blocked = False
+            text_hits, diagram_hits, torque_hits, retrieval_error = await self._retrieve(
+                retriever, question, vehicle, query_type
+            )
 
         references = _build_references(text_hits, diagram_hits, torque_hits)
         citations = _build_citations(references)
 
-        if not references:
+        if retrieval_blocked:
             answer = NO_MATCH_ANSWER
-            llm_error = "no retrieval hits"
+            llm_error = (
+                "RAG disabled by AUTODIAG_DISABLE_RAG"
+                if rag_disabled
+                else "retrieval unavailable (missing vehicle_profile_id or retriever)"
+            )
+        elif retrieval_error:
+            # Qdrant/retriever raised during search — treat as a terminal error so
+            # the graph does not bounce supervisor ↔ knowledge until recursion_limit.
+            answer = NO_MATCH_ANSWER
+            llm_error = retrieval_error
+        elif not references:
+            # Retriever worked but found nothing for this query.
+            # Treat as terminal: bouncing to supervisor re-routes back here
+            # because the supervisor has no memory of visited specialists and
+            # will classify the same message as 'knowledge' every time.
+            answer = NO_MATCH_ANSWER
+            llm_error = "no_references_found"
         else:
             prompt = self._render_prompt(state, question, query_type, references)
             answer, llm_error = await self._call_llm(prompt)
-            if not answer.strip() or NO_MATCH_ANSWER.split(".")[0] in answer:
+            if llm_error:
+                answer = _deterministic_answer_from_references(
+                    references=references,
+                    query_type=query_type,
+                    llm_error=llm_error,
+                )
+            elif not answer.strip() or NO_MATCH_ANSWER.split(".")[0] in answer:
                 answer = answer.strip() or NO_MATCH_ANSWER
 
         assistant_msg: dict[str, Any] = {
@@ -126,7 +165,14 @@ class KnowledgeAgent(AgentInterface):
 
         self._emit_3d_commands(state, torque_hits, references, answer)
 
-        state["next_agent"] = "supervisor"
+        # Routing contract:
+        # - llm_error set (LLM failure, Qdrant down, retrieval blocked) → END
+        #   Prevents supervisor ↔ knowledge ping-pong when infrastructure is absent.
+        # - llm_error None, references empty (genuine zero results) → supervisor
+        #   Allows supervisor to try a different specialist.
+        # - llm_error None, references present → supervisor (answered, may need follow-up)
+        next_agent = "END" if (llm_error or self.llm is None) else "supervisor"
+        state["next_agent"] = next_agent
         state.setdefault("audit_log", []).append(
             {
                 "timestamp": start,
@@ -142,8 +188,9 @@ class KnowledgeAgent(AgentInterface):
                     "diagram_hits": len(diagram_hits),
                     "torque_hits": len(torque_hits),
                     "citation_count": len(citations),
+                    "retrieval_error": retrieval_error,
                     "llm_error": llm_error,
-                    "next_agent": "supervisor",
+                    "next_agent": next_agent,
                 },
             }
         )
@@ -164,7 +211,7 @@ class KnowledgeAgent(AgentInterface):
         question: str,
         vehicle: str,
         query_type: str,
-    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], str | None]:
         """Dispatch to the appropriate MCP tool based on query type.
 
         Dispatch is *exclusive*:
@@ -173,14 +220,17 @@ class KnowledgeAgent(AgentInterface):
         - ``"specification"`` → :func:`get_torque_specs` only (torque / spec / Nm questions)
         - ``"procedure"`` / ``"general"`` → :func:`search_manual` only (everything else)
 
-        This mirrors the manuals MCP server's three primary tools:
-        ``search_manual``, ``search_diagram``, ``get_torque_specs``.
+        Returns a 4-tuple ``(text_hits, diagram_hits, torque_hits, retrieval_error)``.
+        ``retrieval_error`` is a non-None string when the underlying store raised —
+        e.g. Qdrant is unreachable. Callers must treat this as a terminal condition
+        (route to END) to prevent supervisor ↔ knowledge ping-pong loops.
         """
         if retriever is None or not vehicle:
-            return [], [], []
+            return [], [], [], None
         text_hits: list[dict[str, Any]] = []
         diagram_hits: list[dict[str, Any]] = []
         torque_hits: list[dict[str, Any]] = []
+        retrieval_error: str | None = None
 
         if query_type == "wiring":
             # search_diagram → manuals_visual collection (ColQwen2.5 multi-vector)
@@ -189,6 +239,7 @@ class KnowledgeAgent(AgentInterface):
                     retriever.search_diagram(question, vehicle, top_k=MAX_DIAGRAMS)
                 )
             except Exception as exc:  # noqa: BLE001
+                retrieval_error = f"diagram search failed: {type(exc).__name__}: {exc}"
                 logger.warning("rag diagram search failed: %s", exc)
 
         elif query_type == "specification":
@@ -197,6 +248,7 @@ class KnowledgeAgent(AgentInterface):
             try:
                 torque_hits = list(retriever.get_torque_specs(component, vehicle))
             except Exception as exc:  # noqa: BLE001
+                retrieval_error = f"torque spec lookup failed: {type(exc).__name__}: {exc}"
                 logger.warning("torque spec lookup failed: %s", exc)
 
         else:
@@ -206,12 +258,14 @@ class KnowledgeAgent(AgentInterface):
                     retriever.search_manual(question, vehicle, top_k=MAX_TEXT_CHUNKS)
                 )
             except Exception as exc:  # noqa: BLE001
+                retrieval_error = f"text search failed: {type(exc).__name__}: {exc}"
                 logger.warning("rag text search failed: %s", exc)
 
         return (
             text_hits[:MAX_TEXT_CHUNKS],
             diagram_hits[:MAX_DIAGRAMS],
             torque_hits,
+            retrieval_error,
         )
 
     def _render_prompt(
@@ -308,7 +362,10 @@ class KnowledgeAgent(AgentInterface):
     def _finalize_no_question(
         self, state: DiagnosticState, start: float
     ) -> DiagnosticState:
-        state["next_agent"] = "supervisor"
+        # Route to END, not supervisor. With no question in state the supervisor
+        # would fall through to DEFAULT_INTENT='knowledge' and re-enter here
+        # immediately, creating a supervisor ↔ knowledge ping-pong loop.
+        state["next_agent"] = "END"
         state.setdefault("audit_log", []).append(
             {
                 "timestamp": start,
@@ -316,7 +373,7 @@ class KnowledgeAgent(AgentInterface):
                 "action": "retrieve_and_answer",
                 "inputs": {"question": None},
                 "outputs": {
-                    "next_agent": "supervisor",
+                    "next_agent": "END",
                     "note": "no user message to answer",
                 },
             }
@@ -455,3 +512,42 @@ def _format_references_block(references: list[dict[str, Any]]) -> str:
         lines.append(header)
         lines.append(f"    {ref.get('text', '')}")
     return "\n".join(lines)
+
+
+def _deterministic_answer_from_references(
+    *,
+    references: list[dict[str, Any]],
+    query_type: str,
+    llm_error: str,
+) -> str:
+    """Build a deterministic fallback answer when LLM synthesis is unavailable."""
+    if not references:
+        return NO_MATCH_ANSWER
+
+    if query_type == "specification":
+        torque_rows = [r for r in references if r.get("kind") == "torque"]
+        if torque_rows:
+            row = torque_rows[0]
+            component = row.get("component") or "component"
+            nm = row.get("torque_nm")
+            lbft = row.get("torque_lbft")
+            source = row.get("source", "manual")
+            page = row.get("page", "?")
+            return (
+                "Fallback mode (LLM unavailable): "
+                f"{component} torque is {nm} Nm ({lbft} lb-ft) "
+                f"from {source} page {page}."
+            )
+
+    ref = references[0]
+    snippet = str(ref.get("text") or "").strip()
+    source = ref.get("source", "manual")
+    page = ref.get("page", "?")
+    if len(snippet) > 220:
+        snippet = f"{snippet[:217]}..."
+    return (
+        "Fallback mode (LLM unavailable): "
+        f"using {source} page {page}. "
+        f"Reference snippet: {snippet or 'No snippet available.'} "
+        f"(reason: {llm_error})"
+    )

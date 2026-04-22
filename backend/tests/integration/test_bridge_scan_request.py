@@ -32,8 +32,8 @@ def _make_request(method: str, params: dict, req_id: int = 1) -> str:
 # ─────────────────────────────────────────────────── happy path
 
 
-async def test_scan_request_resolves_simulator_vin_to_toyota() -> None:
-    bridge.set_vin_reader(lambda: "JTDKN3DU5A0000001")
+async def test_scan_request_resolves_simulator_vin_to_generic_dev_vehicle() -> None:
+    bridge.set_vin_reader(lambda: "GNDEV0000A0000001")
     bus = get_event_bus()
 
     response_text = await bridge.handle_message(
@@ -50,19 +50,19 @@ async def test_scan_request_resolves_simulator_vin_to_toyota() -> None:
     assert result["session_id"] == "s-1"
 
     vehicle = result["vehicle"]
-    assert vehicle["vehicle_id"] == "toyota_corolla_2020"
-    assert vehicle["make"] == "Toyota"
-    assert vehicle["model"] == "Corolla"
-    assert vehicle["vin"] == "JTDKN3DU5A0000001"
+    assert vehicle["vehicle_id"] == "generic_dev_vehicle"
+    assert vehicle["make"] == "Generic"
+    assert vehicle["model"] == "DevSedan"
+    assert vehicle["vin"] == "GNDEV0000A0000001"
 
     assert result["set_vehicle"] == {
-        "vehicle_id": "toyota_corolla_2020",
-        "vin": "JTDKN3DU5A0000001",
+        "vehicle_id": "generic_dev_vehicle",
+        "vin": "GNDEV0000A0000001",
     }
 
 
 async def test_scan_request_stores_vehicle_in_session() -> None:
-    bridge.set_vin_reader(lambda: "JTDKN3DU5A0000001")
+    bridge.set_vin_reader(lambda: "GNDEV0000A0000001")
     bus = get_event_bus()
 
     await bridge.handle_message(
@@ -71,14 +71,14 @@ async def test_scan_request_stores_vehicle_in_session() -> None:
     )
 
     session = bridge.SESSION_STORE["abc"]
-    assert session["vin"] == "JTDKN3DU5A0000001"
-    assert session["vehicle_profile_id"] == "toyota_corolla_2020"
-    assert session["vehicle"]["vehicle_id"] == "toyota_corolla_2020"
+    assert session["vin"] == "GNDEV0000A0000001"
+    assert session["vehicle_profile_id"] == "generic_dev_vehicle"
+    assert session["vehicle"]["vehicle_id"] == "generic_dev_vehicle"
 
 
 async def test_scan_request_supports_async_vin_reader() -> None:
     async def reader() -> str:
-        return "JTDKN3DU5A0000001"
+        return "GNDEV0000A0000001"
 
     bridge.set_vin_reader(reader)
     bus = get_event_bus()
@@ -87,7 +87,7 @@ async def test_scan_request_supports_async_vin_reader() -> None:
         _make_request("scan_request", {"scan_type": "quick", "session_id": "asy"}),
         bus,
     )
-    assert response["result"]["vehicle"]["vehicle_id"] == "toyota_corolla_2020"
+    assert response["result"]["vehicle"]["vehicle_id"] == "generic_dev_vehicle"
 
 
 # ─────────────────────────────────────────── fallback / failure modes
@@ -133,13 +133,14 @@ async def test_scan_request_with_honda_vin_falls_back_to_generic() -> None:
         bus,
     )
     vehicle = response["result"]["vehicle"]
-    assert vehicle["vehicle_id"] == "generic_sedan"
+    from backend.services.vehicle_service import load_manifest
+    assert vehicle["vehicle_id"] == load_manifest().get("default_asset")
     assert vehicle["vin"] == "2HGFC2F59MH000001"
     assert vehicle["decoded_year"] == 2021  # M = 2021
 
 
 async def test_set_vin_reader_clears_when_passed_none() -> None:
-    bridge.set_vin_reader(lambda: "JTDKN3DU5A0000001")
+    bridge.set_vin_reader(lambda: "GNDEV0000A0000001")
     bridge.set_vin_reader(None)
     bus = get_event_bus()
 

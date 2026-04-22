@@ -224,7 +224,7 @@ class TestTroubleshootAgentHappyPath:
         assert "PWR.ENG.COVER.MAIN.TOP" in step1_highlights[0]["params"]["part_uids"]
 
     @pytest.mark.asyncio
-    async def test_step4_emits_explode_with_up_to_step_4(
+    async def test_initial_commands_target_step1_only(
         self, planner: RepairPlanner, retriever: RagRetriever
     ) -> None:
         agent = TroubleshootAgent(
@@ -236,10 +236,8 @@ class TestTroubleshootAgentHappyPath:
 
         cmds = result["pending_commands"]
         explode_cmds = [c for c in cmds if c["method"] == "explode_to_part"]
-        # Step 3 (coil) and step 4 (spark plug) both carry 3d_action='explode'
-        assert any(c["params"]["up_to_step"] == 4 for c in explode_cmds)
-        step4 = next(c for c in explode_cmds if c["params"]["up_to_step"] == 4)
-        assert step4["params"]["target_part_uid"] == "PWR.ENG.IGN.SPARKPLUG.CYL1"
+        assert len(explode_cmds) == 1
+        assert explode_cmds[0]["params"]["up_to_step"] == 1
 
 
 # ── Fallback: no sequence → generic LLM/manual plan ─────────────────
@@ -307,16 +305,42 @@ class TestTroubleshootFallback:
         assert entry["outputs"]["plan_source"] == "llm_generic"
 
     @pytest.mark.asyncio
-    async def test_no_diagnosis_returns_to_supervisor(
+    async def test_no_diagnosis_with_dtcs_routes_to_diagnostic(
         self, planner: RepairPlanner
     ) -> None:
+        """Precondition not met: DTCs present but no diagnoses yet.
+        Must route to diagnostic — not supervisor — to avoid the infinite
+        supervisor ↔ troubleshoot ping-pong driven by the rule-based pre-filter."""
+        agent = TroubleshootAgent(
+            llm=_llm_returning_json({"steps": []}),
+            tools={"repair_planner": planner},
+        )
+        state = empty_state("s")
+        state["dtc_codes"] = [
+            {
+                "code": "P0301",
+                "description": "Cylinder 1 misfire detected",
+                "severity": "warning",
+                "pending": False,
+            }
+        ]
+        result = await agent.execute(state)
+        assert result["next_agent"] == "diagnostic"
+        assert result["audit_log"][-1]["outputs"]["note"].startswith("no diagnosis")
+
+    @pytest.mark.asyncio
+    async def test_no_diagnosis_no_dtcs_routes_to_END(
+        self, planner: RepairPlanner
+    ) -> None:
+        """Precondition not met: no diagnoses AND no DTCs.
+        Nothing for any downstream agent to act on — route to END."""
         agent = TroubleshootAgent(
             llm=_llm_returning_json({"steps": []}),
             tools={"repair_planner": planner},
         )
         state = empty_state("s")
         result = await agent.execute(state)
-        assert result["next_agent"] == "supervisor"
+        assert result["next_agent"] == "END"
         assert result["repair_steps"] == [] or "repair_steps" not in result
         assert result["audit_log"][-1]["outputs"]["note"].startswith("no diagnosis")
 

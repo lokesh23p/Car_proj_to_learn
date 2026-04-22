@@ -2,8 +2,14 @@
 
 import { useCallback, useEffect, useRef } from "react";
 import { useSceneStore, type HighlightSeverity } from "@/store/sceneStore";
-import { useSessionStore } from "@/store/sessionStore";
-import { useTelemetryStore } from "@/store/telemetryStore";
+import {
+  useSessionStore,
+  type ConfirmationAlternative,
+  type DetectedDTC,
+  type Diagnosis,
+  type RepairStep,
+} from "@/store/sessionStore";
+import { useTelemetryStore, type PidReading } from "@/store/telemetryStore";
 
 const WS_URL = process.env.NEXT_PUBLIC_WS_URL ?? "ws://localhost:8765/ws";
 const INITIAL_BACKOFF_MS = 500;
@@ -32,6 +38,47 @@ const pending = new Map<number, (resp: JsonRpcResponse) => void>();
 function nextId(): number {
   idCounter += 1;
   return idCounter;
+}
+
+function normalizeDtc(input: unknown): DetectedDTC | null {
+  if (!input || typeof input !== "object") return null;
+  const src = input as Record<string, unknown>;
+  const code = String(src.code ?? "").trim().toUpperCase();
+  if (!code) return null;
+
+  const severityRaw = String(src.severity ?? "").toLowerCase();
+  const severity: DetectedDTC["severity"] =
+    severityRaw === "critical" || severityRaw === "high" || severityRaw === "low"
+      ? severityRaw
+      : "medium";
+
+  const statusRaw = String(src.status ?? "").toLowerCase();
+  const status: DetectedDTC["status"] =
+    statusRaw === "pending" || statusRaw === "permanent" ? statusRaw : "stored";
+
+  const affectedPartUids = Array.isArray(src.affectedPartUids)
+    ? src.affectedPartUids.filter((v): v is string => typeof v === "string")
+    : Array.isArray(src.affected_part_uids)
+      ? src.affected_part_uids.filter((v): v is string => typeof v === "string")
+      : [];
+
+  return {
+    code,
+    description: String(src.description ?? ""),
+    severity,
+    status,
+    affectedPartUids,
+  };
+}
+
+function normalizeDtcList(input: unknown): DetectedDTC[] {
+  if (!Array.isArray(input)) return [];
+  const out: DetectedDTC[] = [];
+  for (const item of input) {
+    const dtc = normalizeDtc(item);
+    if (dtc) out.push(dtc);
+  }
+  return out;
 }
 
 /**
@@ -69,12 +116,98 @@ export function useBridge(): void {
   const setStatus = useSessionStore((s) => s.setConnectionStatus);
   const addMessage = useSessionStore((s) => s.addMessage);
   const addDiagnosis = useSessionStore((s) => s.addDiagnosis);
+  const setDiagnoses = useSessionStore((s) => s.setDiagnoses);
+  const addDtc = useSessionStore((s) => s.addDtc);
+  const setDtcs = useSessionStore((s) => s.setDtcs);
+  const setScanProgress = useSessionStore((s) => s.setScanProgress);
+  const setRequestConfirmation = useSessionStore((s) => s.setRequestConfirmation);
+  const setEscalationStatus = useSessionStore((s) => s.setEscalationStatus);
+  const setWorkflow = useSessionStore((s) => s.setWorkflow);
   const queueCommand = useSceneStore((s) => s.queueCommand);
+  const highlightParts = useSceneStore((s) => s.highlightParts);
   const setPid = useTelemetryStore((s) => s.setPid);
+  const setPidValues = useTelemetryStore((s) => s.setPidValues);
+  const setAnomalyFlags = useTelemetryStore((s) => s.setAnomalyFlags);
   const addAnomaly = useTelemetryStore((s) => s.addAnomaly);
 
   const backoffRef = useRef(INITIAL_BACKOFF_MS);
   const reconnectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const applyAiResponse = useCallback(
+    (params: Record<string, unknown>) => {
+      const msgId = `m-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      addMessage({
+        id: msgId,
+        role: "assistant",
+        text: String(params.text ?? ""),
+        timestamp: Date.now(),
+        confidence:
+          typeof params.confidence === "number" ? params.confidence : undefined,
+        citations: Array.isArray(params.citations)
+          ? (params.citations as string[])
+          : undefined,
+      });
+      if (Array.isArray(params.diagnoses) && params.diagnoses.length > 0) {
+        setDiagnoses(params.diagnoses as Diagnosis[]);
+        const primary = params.diagnoses[0] as Diagnosis;
+        const uids =
+          primary.affectedPartUids ??
+          (primary.rootCausePartUid ? [primary.rootCausePartUid] : []);
+        if (uids.length > 0) {
+          highlightParts(uids, primary.safetyCritical ? "critical" : "warning");
+        }
+      }
+    },
+    [addMessage, setDiagnoses, highlightParts],
+  );
+
+  const queueSceneCommand = useCallback(
+    (cmd: Record<string, unknown>) => {
+      const method = cmd.method;
+      const params = cmd.params;
+      if (typeof method !== "string" || !params || typeof params !== "object") return;
+      const p = params as Record<string, unknown>;
+
+      if (method === "highlight_parts") {
+        const partUids = Array.isArray(p.part_uids) ? (p.part_uids as string[]) : [];
+        const severity = (p.severity as HighlightSeverity) ?? "info";
+        const pulseSpeed = typeof p.pulse_speed === "number" ? p.pulse_speed : 1.0;
+        queueCommand({
+          method: "highlight_parts",
+          params: { part_uids: partUids, severity, pulse_speed: pulseSpeed },
+        });
+        return;
+      }
+
+      if (method === "focus_part") {
+        const partUid = typeof p.part_uid === "string" ? p.part_uid : "";
+        if (!partUid) return;
+        const zoomLevel = typeof p.zoom_level === "number" ? p.zoom_level : 1.0;
+        const animate = typeof p.animate === "boolean" ? p.animate : true;
+        queueCommand({
+          method: "focus_part",
+          params: { part_uid: partUid, zoom_level: zoomLevel, animate },
+        });
+        return;
+      }
+
+      if (method === "explode_to_part") {
+        const target = typeof p.target_part_uid === "string" ? p.target_part_uid : "";
+        if (!target) return;
+        const upTo = typeof p.up_to_step === "number" ? p.up_to_step : 0;
+        queueCommand({
+          method: "explode_to_part",
+          params: { target_part_uid: target, up_to_step: upTo },
+        });
+        return;
+      }
+
+      if (method === "clear_highlights") {
+        queueCommand({ method: "clear_highlights", params: {} });
+      }
+    },
+    [queueCommand],
+  );
 
   const handleIncoming = useCallback(
     (raw: string) => {
@@ -88,6 +221,17 @@ export function useBridge(): void {
 
       // Branch 1 — JSON-RPC response to one of our requests.
       if (typeof data.id === "number" && pending.has(data.id)) {
+        const result = (data.result ?? {}) as Record<string, unknown>;
+        const resultMethod = typeof result.method === "string" ? result.method : null;
+
+        // AI responses and 3D commands are delivered as server-push notifications
+        // via the event bus (ai_response, highlight_parts, focus_part, etc.).
+        // Branch 1 only needs to handle scan-specific bookkeeping that isn't
+        // covered by server-push, i.e. clearing the progress spinner.
+        if (resultMethod === "scan_request") {
+          setScanProgress(null);
+        }
+
         const resolver = pending.get(data.id)!;
         pending.delete(data.id);
         resolver(data as unknown as JsonRpcResponse);
@@ -136,20 +280,57 @@ export function useBridge(): void {
           break;
         }
         case "ai_response": {
+          applyAiResponse(params);
+          break;
+        }
+        case "dtc_detected": {
+          const dtc = normalizeDtc(params);
+          if (dtc) addDtc(dtc);
+          break;
+        }
+        case "scan_complete": {
+          setScanProgress(null);
+          if (Array.isArray(params.dtcs) && params.dtcs.length > 0) {
+            setDtcs(normalizeDtcList(params.dtcs));
+          }
+          const count = Array.isArray(params.dtcs) ? params.dtcs.length : 0;
           addMessage({
             id: `m-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-            role: "assistant",
-            text: String(params.text ?? ""),
+            role: "system",
+            text: count > 0
+              ? `Scan complete — ${count} DTC${count !== 1 ? "s" : ""} detected`
+              : "Scan complete — no fault codes found",
             timestamp: Date.now(),
-            confidence:
-              typeof params.confidence === "number" ? params.confidence : undefined,
-            citations: Array.isArray(params.citations)
-              ? (params.citations as string[])
-              : undefined,
           });
-          if (Array.isArray(params.diagnoses)) {
-            for (const d of params.diagnoses as unknown[]) {
-              addDiagnosis(d as Parameters<typeof addDiagnosis>[0]);
+          break;
+        }
+        case "escalate_to_technician": {
+          const reason = String(params.reason ?? "Technician review required");
+          setEscalationStatus(reason);
+          addMessage({
+            id: `m-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            role: "system",
+            text: `Escalated: ${reason}`,
+            timestamp: Date.now(),
+          });
+          break;
+        }
+        case "update_sensors": {
+          if (Array.isArray(params.pids)) {
+            setPidValues(params.pids as PidReading[]);
+          }
+          if (Array.isArray(params.anomaly_flags)) {
+            setAnomalyFlags(params.anomaly_flags as string[]);
+          }
+          // Push a system chat message for each newly-critical PID
+          if (Array.isArray(params.critical_alerts)) {
+            for (const alert of params.critical_alerts as string[]) {
+              addMessage({
+                id: `m-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                role: "system",
+                text: `\u26a0 Anomaly detected: ${alert}`,
+                timestamp: Date.now(),
+              });
             }
           }
           break;
@@ -162,11 +343,49 @@ export function useBridge(): void {
           addAnomaly(params as unknown as Parameters<typeof addAnomaly>[0]);
           break;
         }
+        case "scan_progress": {
+          setScanProgress(String(params.status ?? ""));
+          break;
+        }
+        case "manual_ingested": {
+          addMessage({
+            id: `m-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            role: "system",
+            text: `Ingested: ${String(params.filename ?? "unknown")}`,
+            timestamp: Date.now(),
+          });
+          break;
+        }
+        case "start_workflow": {
+          const steps = Array.isArray(params.steps)
+            ? (params.steps as RepairStep[])
+            : [];
+          const sequenceId =
+            typeof params.sequence_id === "string" ? params.sequence_id : null;
+          if (steps.length > 0) setWorkflow(steps, sequenceId);
+          break;
+        }
+        case "request_confirmation": {
+          setRequestConfirmation({
+            requestId: String(params.request_id ?? ""),
+            question: String(params.question ?? ""),
+            alternatives: (params.alternatives as ConfirmationAlternative[]) ?? [],
+          });
+          break;
+        }
         default:
           console.warn("[bridge] unknown server method", method, params);
       }
     },
-    [queueCommand, addMessage, addDiagnosis, setPid, addAnomaly],
+    [
+      queueCommand, highlightParts,
+      addMessage, addDiagnosis, setDiagnoses, addDtc, setDtcs,
+      setScanProgress, setRequestConfirmation, setEscalationStatus,
+      setWorkflow,
+      setPid, setPidValues, setAnomalyFlags, addAnomaly,
+      applyAiResponse,
+      queueSceneCommand,
+    ],
   );
 
   useEffect(() => {

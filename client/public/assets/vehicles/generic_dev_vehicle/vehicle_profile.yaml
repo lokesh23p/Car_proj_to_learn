@@ -1,0 +1,238 @@
+id: generic_dev_vehicle
+make: Generic
+model: DevSedan
+year_range: [2020, 2030]
+generation: dev
+vin_patterns:
+  - ".*"
+vin_pattern_priority: 50
+obd_protocol: CAN_500KBPS
+
+# ECU addresses (11-bit standard CAN)
+ecu_addresses:
+  ecm: "0x7E0"
+  tcm: "0x7E1"
+  abs: "0x7E2"
+  bcm: "0x7E3"
+
+# ── Sensor PID definitions ───────────────────────────────────────────────────
+# pid:       OBD-II hex PID (Mode 01 unless noted)
+# name:      human-readable label used in UI / telemetry
+# unit:      display unit
+# formula:   A = byte A from response
+# thresholds:
+#   normal:  [min, max] — green zone
+#   warning: [min, max] — amber zone, sensor_agent z-score window
+#   critical: min or max that triggers immediate escalation
+# z_score_window: rolling sample count for z-score anomaly detection
+# iforest_feature: true = include in IsolationForest feature vector
+
+sensor_thresholds:
+
+  coolant_temp:
+    pid: "0x05"
+    name: "Engine Coolant Temperature"
+    unit: "°C"
+    formula: "A - 40"
+    normal: [70, 105]
+    warning: [55, 115]
+    critical_high: 120
+    critical_low: 30
+    z_score_window: 60
+    iforest_feature: true
+
+  rpm:
+    pid: "0x0C"
+    name: "Engine RPM"
+    unit: "rpm"
+    formula: "(256*A + B) / 4"
+    normal: [600, 6500]
+    warning: [500, 7000]
+    critical_high: 7500
+    critical_low: 400
+    idle_target: 750
+    idle_band: 150
+    z_score_window: 120
+    iforest_feature: true
+
+  intake_temp:
+    pid: "0x0F"
+    name: "Intake Air Temperature"
+    unit: "°C"
+    formula: "A - 40"
+    normal: [-20, 55]
+    warning: [-30, 65]
+    critical_high: 75
+    critical_low: -40
+    z_score_window: 60
+    iforest_feature: true
+
+  throttle_pos:
+    pid: "0x11"
+    name: "Throttle Position"
+    unit: "%"
+    formula: "A * 100 / 255"
+    normal: [0, 100]
+    warning: [0, 100]
+    critical_high: null
+    critical_low: null
+    z_score_window: 30
+    iforest_feature: false
+
+  maf_flow:
+    pid: "0x10"
+    name: "MAF Air Flow Rate"
+    unit: "g/s"
+    formula: "(256*A + B) / 100"
+    normal: [2.0, 120.0]
+    warning: [1.5, 140.0]
+    critical_high: 160.0
+    critical_low: 0.5
+    z_score_window: 60
+    iforest_feature: true
+
+  fuel_pressure:
+    pid: "0x0A"
+    name: "Fuel Gauge Pressure"
+    unit: "kPa"
+    formula: "A * 3"
+    normal: [270, 400]
+    warning: [240, 430]
+    critical_high: 450
+    critical_low: 200
+    z_score_window: 60
+    iforest_feature: true
+
+  o2_voltage_b1s1:
+    pid: "0x14"
+    name: "O2 Sensor Voltage (Bank 1, Sensor 1)"
+    unit: "V"
+    formula: "A / 200"
+    normal: [0.1, 0.9]
+    warning: [0.05, 0.95]
+    critical_high: null
+    critical_low: null
+    z_score_window: 90
+    iforest_feature: true
+
+  o2_voltage_b1s2:
+    pid: "0x15"
+    name: "O2 Sensor Voltage (Bank 1, Sensor 2)"
+    unit: "V"
+    formula: "A / 200"
+    normal: [0.5, 0.9]
+    warning: [0.4, 0.95]
+    critical_high: null
+    critical_low: null
+    z_score_window: 90
+    iforest_feature: true
+
+  timing_advance:
+    pid: "0x0E"
+    name: "Timing Advance"
+    unit: "° BTC"
+    formula: "A / 2 - 64"
+    normal: [0, 35]
+    warning: [-5, 42]
+    critical_high: 50
+    critical_low: -10
+    z_score_window: 60
+    iforest_feature: true
+
+  engine_load:
+    pid: "0x04"
+    name: "Calculated Engine Load"
+    unit: "%"
+    formula: "A * 100 / 255"
+    normal: [10, 85]
+    warning: [5, 95]
+    critical_high: 100
+    critical_low: null
+    z_score_window: 60
+    iforest_feature: true
+
+  short_fuel_trim_b1:
+    pid: "0x06"
+    name: "Short Term Fuel Trim (Bank 1)"
+    unit: "%"
+    formula: "(A - 128) * 100 / 128"
+    normal: [-10.0, 10.0]
+    warning: [-15.0, 15.0]
+    critical_high: 20.0
+    critical_low: -20.0
+    z_score_window: 60
+    iforest_feature: true
+
+  long_fuel_trim_b1:
+    pid: "0x07"
+    name: "Long Term Fuel Trim (Bank 1)"
+    unit: "%"
+    formula: "(A - 128) * 100 / 128"
+    normal: [-10.0, 10.0]
+    warning: [-15.0, 15.0]
+    critical_high: 20.0
+    critical_low: -20.0
+    z_score_window: 120
+    iforest_feature: true
+
+  vehicle_speed:
+    pid: "0x0D"
+    name: "Vehicle Speed"
+    unit: "km/h"
+    formula: "A"
+    normal: [0, 180]
+    warning: [0, 200]
+    critical_high: 220
+    critical_low: null
+    z_score_window: 30
+    iforest_feature: false
+
+  battery_voltage:
+    pid: "0x42"
+    name: "Control Module Voltage"
+    unit: "V"
+    formula: "(256*A + B) / 1000"
+    normal: [12.0, 14.8]
+    warning: [11.5, 15.2]
+    critical_high: 16.0
+    critical_low: 10.5
+    z_score_window: 60
+    iforest_feature: true
+
+  catalyst_temp_b1s1:
+    pid: "0x3C"
+    name: "Catalyst Temperature (Bank 1, Sensor 1)"
+    unit: "°C"
+    formula: "(256*A + B) / 10 - 40"
+    normal: [400, 850]
+    warning: [300, 950]
+    critical_high: 1000
+    critical_low: 200
+    z_score_window: 60
+    iforest_feature: true
+
+  evap_pressure:
+    pid: "0x32"
+    name: "EVAP System Vapor Pressure"
+    unit: "Pa"
+    formula: "((256*A + B) - 32767) / 4"
+    normal: [-250, 250]
+    warning: [-500, 500]
+    critical_high: 700
+    critical_low: -700
+    z_score_window: 60
+    iforest_feature: false
+
+# ── IsolationForest config ───────────────────────────────────────────────────
+isolation_forest:
+  contamination: 0.05
+  n_estimators: 100
+  # Features included: coolant_temp, rpm, intake_temp, maf_flow, fuel_pressure,
+  #   o2_voltage_b1s1, o2_voltage_b1s2, timing_advance, engine_load,
+  #   short_fuel_trim_b1, long_fuel_trim_b1, battery_voltage, catalyst_temp_b1s1
+  retrain_after_n_samples: 500
+
+# ── Fuel system ─────────────────────────────────────────────────────────────
+fuel_type: gasoline
+cylinders: 4
+displacement_cc: 1800

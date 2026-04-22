@@ -50,146 +50,15 @@ CONNECT → SCAN → DIAGNOSE → VISUALIZE → REPAIR & LEARN
 
 ## 3. Repo Map
 
-```
-autodiag-platform/
-├─ CLAUDE.md                     # ← YOU ARE HERE
-├─ BRIDGE_CONTRACT.md            # WebSocket JSON-RPC 2.0 message schemas
-├─ README.md
-├─ Makefile
-├─ docker-compose.yml
-├─ .claude/
-│  ├─ settings.json
-│  ├─ settings.local.json        # → .gitignore this
-│  ├─ commands/
-│  │  ├─ review.md               # /review — code review on diff
-│  │  ├─ deploy.md               # /deploy — build + push
-│  │  ├─ test-all.md             # /test-all — full test suite
-│  │  ├─ bootstrap.md            # /bootstrap — scaffold new module
-│  │  └─ document.md             # /document — auto-generate docs
-│  ├─ skills/
-│  │  ├─ r3f-twin/
-│  │  │  ├─ SKILL.md             # R3F 3D digital twin patterns
-│  │  │  ├─ references/          # Shader docs, part hierarchy spec
-│  │  │  └─ scripts/             # GLB validation, part registry tests
-│  │  ├─ obd-diag/
-│  │  │  ├─ SKILL.md             # OBD-II / CAN protocol patterns
-│  │  │  └─ references/          # DTC code tables, PID formulas
-│  │  ├─ langgraph-agents/
-│  │  │  ├─ SKILL.md             # Agent architecture, state management
-│  │  │  └─ references/          # DiagnosticState schema, routing rules
-│  │  ├─ knowledge-graph/
-│  │  │  ├─ SKILL.md             # Apache AGE patterns, Bayesian updating
-│  │  │  └─ references/          # Cypher queries, 3-graph schema
-│  │  └─ blender-pipeline/
-│  │     ├─ SKILL.md             # Custom properties, export, validation
-│  │     └─ scripts/             # assign_metadata.py, validate_model.py
-│  ├─ hooks/
-│  │  ├─ pre-commit-secrets.sh   # Secret scanning before commit
-│  │  └─ post-tool-lint.sh       # Auto-lint after file writes
-│  └─ agents/
-│     ├─ code-reviewer.yml
-│     ├─ test-writer.yml
-│     └─ security-auditor.yml
-├─ backend/
-│  ├─ pyproject.toml
-│  ├─ main.py                    # FastAPI entrypoint (WS + REST)
-│  ├─ core/
-│  │  ├─ interfaces/
-│  │  │  ├─ agent_interface.py   # ABC: execute(state) -> state
-│  │  │  ├─ tool_interface.py    # ABC: run(params) -> result
-│  │  │  ├─ memory_interface.py  # ABC: store/retrieve/search
-│  │  │  └─ vehicle_interface.py # ABC: connect/read_dtcs/read_pid
-│  │  ├─ engine.py               # LangGraph StateGraph builder
-│  │  ├─ state.py                # DiagnosticState TypedDict
-│  │  ├─ bridge.py               # WebSocket JSON-RPC 2.0 server
-│  │  ├─ event_bus.py            # NATS JetStream async pub/sub
-│  │  └─ registry.py             # Plugin discovery + DI
-│  ├─ agents/
-│  │  ├─ supervisor_agent.py     # Intent classify + route
-│  │  ├─ diagnostic_agent.py     # DTC analysis + root cause (ReAct)
-│  │  ├─ troubleshoot_agent.py   # Step-by-step repair procedures
-│  │  ├─ sensor_agent.py         # Anomaly detection (threshold/z-score/IForest)
-│  │  ├─ knowledge_agent.py      # Agentic multimodal RAG
-│  │  └─ skills/
-│  │     └─ DiagnosticSkills.md  # Versioned agent skill specifications
-│  ├─ mcp_servers/
-│  │  ├─ manuals_server.py       # search_manual, search_diagram, get_torque_specs
-│  │  ├─ obd_server.py           # read_dtcs, read_sensor, read_vin
-│  │  ├─ parts_server.py         # search_parts, cross_reference
-│  │  └─ history_server.py       # search_cases, log_repair
-│  ├─ adapters/
-│  │  ├─ llm_router.py           # Cloud/local failover via LiteLLM
-│  │  ├─ qwen_cloud_adapter.py   # Qwen3-Plus API
-│  │  └─ ollama_adapter.py       # Qwen3-8B local
-│  ├─ services/
-│  │  ├─ ingestion/              # PDF → chunk → embed → Qdrant pipeline
-│  │  └─ connector/              # OBD-II / CAN adapter (ELM327 + CANable)
-│  ├─ knowledge_graph/
-│  │  ├─ bayesian_updater.py     # P_new = α × obs + (1−α) × P_old
-│  │  ├─ decision_trace.py       # Episodic graph DecisionTrace CRUD
-│  │  ├─ precedent_retrieval.py  # Hybrid GraphRAG: embed→vector→graph→rank
-│  │  ├─ ace_reflector.py        # ACE loop: Generator → Reflector → Curator
-│  │  └─ cooccurrence_miner.py   # FP-Growth DTC association rules
-│  ├─ vehicle_profiles/          # YAML per make/model/year
-│  ├─ knowledge_base/
-│  │  ├─ manuals/inbox/          # DROP PDFs HERE → auto-ingested
-│  │  ├─ seed_data/              # DTC database, common failure patterns
-│  │  └─ dpo_pairs/              # Technician correction pairs (optional)
-│  └─ tests/
-│     ├─ unit/
-│     ├─ integration/
-│     └─ e2e/
-├─ client/
-│  ├─ src-tauri/
-│  │  ├─ src/main.rs             # Tauri entry, serial port access
-│  │  ├─ tauri.conf.json
-│  │  └─ Cargo.toml
-│  ├─ src/
-│  │  ├─ app/                    # Next.js App Router
-│  │  │  ├─ layout.tsx           # Root layout, WS provider
-│  │  │  ├─ page.tsx             # Session home
-│  │  │  └─ session/[id]/page.tsx
-│  │  ├─ components/
-│  │  │  ├─ twin/                # ← 3D DIGITAL TWIN COMPONENTS
-│  │  │  │  ├─ VehicleScene.tsx  # R3F Canvas root
-│  │  │  │  ├─ VehicleModel.tsx  # GLB loader + part registry builder
-│  │  │  │  ├─ PartMesh.tsx      # Individual part w/ highlight shader
-│  │  │  │  ├─ PartHighlighter.tsx # Severity-coded material swap
-│  │  │  │  ├─ ExplodedView.tsx  # Spring-animated disassembly
-│  │  │  │  ├─ XRayMaterial.tsx  # Fresnel transparency shader
-│  │  │  │  ├─ CameraController.tsx # Orbit + fly-to-part
-│  │  │  │  └─ shaders/
-│  │  │  │     ├─ xray.glsl      # F = (1 - |dot(N,V)|)^p
-│  │  │  │     ├─ highlightPulse.glsl
-│  │  │  │     └─ cutaway.glsl
-│  │  │  ├─ panels/
-│  │  │  │  ├─ ChatPanel.tsx     # AI chat + thumbs up/down + correction
-│  │  │  │  ├─ DTCPanel.tsx      # DTC list with severity badges
-│  │  │  │  ├─ SensorDashboard.tsx # Live PID gauges
-│  │  │  │  ├─ WorkflowPanel.tsx # Repair step-by-step with 3D sync
-│  │  │  │  └─ AuditPanel.tsx    # Session audit trail
-│  │  │  └─ ui/                  # shadcn/ui components
-│  │  ├─ hooks/
-│  │  │  ├─ useBridge.ts         # WebSocket JSON-RPC client
-│  │  │  ├─ useSession.ts
-│  │  │  ├─ useTelemetry.ts
-│  │  │  └─ use3DCommands.ts     # 3D action queue consumer
-│  │  ├─ store/
-│  │  │  ├─ sessionStore.ts      # Zustand: session + diagnoses
-│  │  │  ├─ telemetryStore.ts    # Zustand: live PIDs + anomalies
-│  │  │  └─ sceneStore.ts        # Zustand: 3D command queue + part registry
-│  │  ├─ lib/bridge/             # WS client + JSON-RPC helpers
-│  │  └─ types/                  # Zod schemas for all contracts
-│  └─ public/assets/vehicles/    # GLB models + metadata JSONs
-│     ├─ manifest.json           # VIN pattern → asset path mapping
-│     ├─ toyota_corolla_2020/
-│     │  ├─ vehicle.glb          # Optimized GLB with custom properties
-│     │  ├─ vehicle_profile.yaml # Sensor thresholds, PID definitions
-│     │  ├─ dtc_mesh_map.json    # DTC code → part_uid[] mapping
-│     │  └─ disassembly_sequences.json
-│     └─ generic_sedan/          # Fallback model
-└─ assets/                       # Shared 3D models (Docker volume mount)
-```
+Key entry points only — run `ls -R` or explore filesystem for full structure.
+- `BRIDGE_CONTRACT.md` — WebSocket JSON-RPC 2.0 schemas (source of truth)
+- `ENGG_DOC.md` — Full engineering spec
+- `backend/core/state.py` — DiagnosticState TypedDict
+- `backend/core/engine.py` — LangGraph StateGraph
+- `backend/core/bridge.py` — WS server
+- `.claude/skills/` — Task-specific skill files (load on demand)
+- `client/src/components/twin/` — All R3F 3D components
+- `client/public/assets/vehicles/` — GLB models + manifests
 
 ---
 
@@ -213,36 +82,9 @@ Example: `PWR.ENG.IGN.CYLHEAD.SPARKPLUG.CYL1`. Prefix queries: `PWR.ENG.*` = all
 
 ## 5. Naming Conventions & Style
 
-### Python (Backend)
-
-- **Files**: `snake_case.py` — `diagnostic_agent.py`, `bayesian_updater.py`
-- **Classes**: `PascalCase` — `DiagnosticAgent`, `ELM327Client`
-- **Functions**: `snake_case` — `read_dtcs()`, `update_on_confirmation()`
-- **Constants**: `UPPER_SNAKE` — `SUPERVISOR_PROMPT`, `SEVERITY_COLORS`
-- **Type hints**: Required on all function signatures. Use `TypedDict` for state.
-- **Imports**: stdlib → third-party → local, separated by blank lines
-- **Docstrings**: Google style, required on all public methods
-
-### TypeScript (Frontend)
-
-- **Files**: `PascalCase.tsx` for components, `camelCase.ts` for hooks/stores/utils
-- **Components**: `PascalCase` — `VehicleModel`, `PartHighlighter`
-- **Hooks**: `useCamelCase` — `useBridge`, `use3DCommands`
-- **Stores**: `camelCaseStore.ts` — `sceneStore.ts`, `sessionStore.ts`
-- **Types**: `PascalCase` interfaces — `PartEntry`, `HighlightEntry`, `FocusTarget`
-- **Zod schemas**: `camelCaseSchema` in `types/` directory
-- **CSS**: Tailwind utility classes only (no custom CSS files)
-
-### Commit Messages
-
-```
-feat(agents): add diagnostic agent ReAct loop
-fix(twin): correct part registry traversal for nested meshes
-refactor(bridge): extract JSON-RPC parser to lib
-test(sensor): add z-score anomaly detection unit tests
-docs(blender): update custom properties schema table
-chore(deps): bump qdrant-client to 1.17
-```
+- Python: Google-style docstrings required on all public methods. Type hints on all signatures.
+- TS: Zod schemas in `types/`, `camelCaseSchema` naming.
+- Commit: conventional commits — see examples in git log.
 
 ---
 
@@ -371,6 +213,15 @@ Before every PR, verify:
                             Back to Supervisor
 ```
 
+Implementation note (current code as of 2026-04-21):
+- `SupervisorAgent` can emit the intent `scan`, but `backend/core/engine.py`
+  does not currently define a `scan` graph node.
+- In `route_from_state()`, unknown `next_agent` values (including `scan`)
+  collapse to `supervisor`.
+- Effective behavior today: scanning is triggered by bridge/session flow or by
+  `DiagnosticAgent._maybe_scan()` when `dtc_codes` is empty, not by a dedicated
+  StateGraph `scan` node.
+
 ### DiagnosticState (TypedDict) — Single Source of Truth
 
 Key fields: `messages`, `session_id`, `vin`, `make`, `model`, `year`, `vehicle_profile_id`, `dtc_codes`, `sensor_readings`, `sensor_history`, `anomaly_flags`, `diagnoses`, `selected_part_uid`, `repair_steps`, `feedback_history`, `next_agent`, `audit_log`.
@@ -463,13 +314,7 @@ Full schema: see `BRIDGE_CONTRACT.md`
 
 ## 13. Context Management
 
-| Context Usage | Action |
-|---------------|--------|
-| 0–50% | Work freely |
-| 50–70% | Monitor token usage |
-| 70–80% | Run `/compact` |
-| 70–90% | Run `/compact` |
-| 90%+ | `/clear` is mandatory |
+Run `/compact` at 75%, `/clear` at 90%.
 
 ---
 
@@ -532,5 +377,14 @@ Recommended: i7/Ryzen 7, 32GB RAM, RTX 4060 8GB, 512GB NVMe, CANable 2.0.
 
 ---
 
-*Reference: Full engineering specification in `ENGG_DOC.md`. Bridge contract in `BRIDGE_CONTRACT.md`.*
+*Reference: Full engineering specification in `ENGG_DOC.md`.*
 *License compliance verified: zero copyleft in distributed application code.*
+
+## graphify
+
+This project has a graphify knowledge graph at graphify-out/.
+
+Rules:
+- Before answering architecture or codebase questions, read graphify-out/GRAPH_REPORT.md for god nodes and community structure
+- If graphify-out/wiki/index.md exists, navigate it instead of reading raw files
+- After modifying code files in this session, run `graphify update .` to keep the graph current (AST-only, no API cost)

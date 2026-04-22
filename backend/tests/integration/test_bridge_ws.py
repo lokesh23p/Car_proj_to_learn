@@ -6,6 +6,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
+from backend.core import bridge as bridge_mod
 from backend.main import app
 
 
@@ -24,6 +25,15 @@ class TestHealth:
 
 
 class TestWebSocketBridge:
+    @staticmethod
+    def _recv_response(ws: object, expected_id: object) -> dict:
+        """Receive frames until the JSON-RPC response with expected id arrives."""
+        for _ in range(25):
+            msg = ws.receive_json()  # type: ignore[attr-defined]
+            if msg.get("id") == expected_id:
+                return msg
+        raise AssertionError(f"did not receive JSON-RPC response id={expected_id!r}")
+
     def test_user_message_round_trip(self, client: TestClient) -> None:
         with client.websocket_connect("/ws") as ws:
             ws.send_text(json.dumps({
@@ -32,7 +42,7 @@ class TestWebSocketBridge:
                 "params": {"text": "hello"},
                 "id": 1,
             }))
-            response = ws.receive_json()
+            response = self._recv_response(ws, 1)
 
         assert response["jsonrpc"] == "2.0"
         assert response["id"] == 1
@@ -49,9 +59,110 @@ class TestWebSocketBridge:
                 "params": {"scan_type": "full"},
                 "id": "scan-42",
             }))
-            r = ws.receive_json()
+            r = self._recv_response(ws, "scan-42")
         assert r["id"] == "scan-42"
         assert r["result"]["scan_type"] == "full"
+
+    def test_scan_request_emits_push_events_with_engine(self, client: TestClient) -> None:
+        """scan_request must produce visible server-push events, not just an RPC result."""
+
+        class FakeEngine:
+            async def ainvoke(self, state: dict, config: object | None = None) -> dict:
+                state.setdefault("messages", []).append(
+                    {"role": "assistant", "content": "Scan analysis complete."}
+                )
+                state["diagnoses"] = [
+                    {
+                        "id": "d-1",
+                        "cause": "Cylinder 1 misfire likely from spark plug",
+                        "confidence": 0.91,
+                        "affected_part_uids": ["PWR.ENG.IGN.CYLHEAD.SPARKPLUG.CYL1"],
+                        "severity": "medium",
+                        "recommended_action": "Inspect/replace spark plug",
+                        "safety_critical": False,
+                    }
+                ]
+                state["repair_steps"] = [
+                    {
+                        "index": 1,
+                        "instruction": "Remove engine cover.",
+                        "tools": [],
+                        "torque_nm": None,
+                        "warning": None,
+                        "estimated_minutes": 2,
+                        "part_uids": ["PWR.ENG.COVER.MAIN.TOP"],
+                        "3d_action": "highlight",
+                        "outcome": None,
+                    }
+                ]
+                state["next_agent"] = "END"
+                state.setdefault("pending_commands", [])
+                return state
+
+        # Ensure engine + readers are installed for this test, regardless of
+        # whether FastAPI startup succeeded in the test environment.
+        bridge_mod.SESSION_STORE.clear()
+        bridge_mod.set_engine(FakeEngine())
+        bridge_mod.set_vin_reader(lambda: "")
+        bridge_mod.set_dtc_reader(
+            lambda: [
+                {
+                    "code": "P0301",
+                    "description": "Cylinder 1 Misfire",
+                    "severity": "warning",
+                    "pending": False,
+                    "permanent": False,
+                }
+            ]
+        )
+        bridge_mod.set_pid_reader(lambda: [])
+
+        try:
+            with client.websocket_connect("/ws") as ws:
+                ws.send_text(
+                    json.dumps(
+                        {
+                            "jsonrpc": "2.0",
+                            "method": "scan_request",
+                            "params": {"scan_type": "quick", "session_id": "sess-ws-1"},
+                            "id": "scan-push-1",
+                        }
+                    )
+                )
+
+                saw_response = False
+                saw_scan_complete = False
+                saw_ai_response = False
+                saw_start_workflow = False
+
+                for _ in range(60):
+                    msg = ws.receive_json()
+                    if msg.get("id") == "scan-push-1":
+                        saw_response = True
+                        continue
+                    if msg.get("method") == "scan_complete":
+                        saw_scan_complete = True
+                        continue
+                    if msg.get("method") == "ai_response":
+                        saw_ai_response = True
+                        continue
+                    if msg.get("method") == "start_workflow":
+                        saw_start_workflow = True
+                        continue
+                    if saw_response and saw_scan_complete and saw_ai_response and saw_start_workflow:
+                        break
+
+        finally:
+            bridge_mod.SESSION_STORE.clear()
+            bridge_mod.set_engine(None)
+            bridge_mod.set_vin_reader(None)
+            bridge_mod.set_dtc_reader(None)
+            bridge_mod.set_pid_reader(None)
+
+        assert saw_response, "expected JSON-RPC scan_request response"
+        assert saw_scan_complete, "expected server-push scan_complete"
+        assert saw_ai_response, "expected server-push ai_response"
+        assert saw_start_workflow, "expected start_workflow when repair_steps exist"
 
     def test_part_selected_round_trip(self, client: TestClient) -> None:
         with client.websocket_connect("/ws") as ws:
@@ -61,7 +172,7 @@ class TestWebSocketBridge:
                 "params": {"part_uid": "PWR.ENG.IGN.CYLHEAD.SPARKPLUG.CYL1"},
                 "id": 7,
             }))
-            r = ws.receive_json()
+            r = self._recv_response(ws, 7)
         assert r["result"]["part_uid"] == "PWR.ENG.IGN.CYLHEAD.SPARKPLUG.CYL1"
 
     def test_feedback_round_trip(self, client: TestClient) -> None:
@@ -72,7 +183,7 @@ class TestWebSocketBridge:
                 "params": {"diagnosis_id": "d-1", "rating": 5},
                 "id": 9,
             }))
-            r = ws.receive_json()
+            r = self._recv_response(ws, 9)
         assert r["result"]["diagnosis_id"] == "d-1"
 
     def test_multiple_messages_on_same_connection(self, client: TestClient) -> None:
@@ -84,7 +195,7 @@ class TestWebSocketBridge:
                     "params": {"text": f"msg-{i}"},
                     "id": i,
                 }))
-                r = ws.receive_json()
+                r = self._recv_response(ws, i)
                 assert r["id"] == i
                 assert r["result"]["status"] == "ok"
 

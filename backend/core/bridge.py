@@ -17,44 +17,50 @@ engine is installed via :func:`set_engine`, ``user_message`` and
 (supervisor → specialist → ... → END). Without an engine the handlers
 fall back to the Phase 1 stubs so lower-level WS / validation tests keep
 passing.
+
+Phase 3 additions
+-----------------
+The WebSocket endpoint now runs two concurrent tasks tied to the
+connection lifetime:
+
+* **Receiver loop** — waits for JSON-RPC frames from the client and places
+  response dicts on a shared asyncio ``send_q``.
+* **Sensor stream loop** — every 500 ms reads all live PIDs from the
+  ELM327 simulator, runs a lightweight threshold check, and places a
+  server-push ``update_sensors`` notification on ``send_q``.
+* **Drain loop** — pops messages from ``send_q`` and writes them to the
+  WebSocket, guaranteeing serialised sends (Starlette WS is not
+  concurrent-safe).
+
+All three tasks are cancelled on client disconnect.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import time
+import uuid
 from typing import Any, Awaitable, Callable, Optional, Union
 
 from fastapi import WebSocket, WebSocketDisconnect
 
 try:
     from langgraph.errors import GraphRecursionError
-except ImportError:  # pragma: no cover — langgraph optional at import-time
+except ImportError:  # pragma: no cover
     class GraphRecursionError(RuntimeError):  # type: ignore[no-redef]
         pass
 
 from backend.core.event_bus import EventBus, get_event_bus
 from backend.core.state import DiagnosticState, empty_state
-from backend.services.vehicle_service import (
-    VehicleProfile,
-    resolve_vehicle_model,
-)
+from backend.services.vehicle_service import VehicleProfile, resolve_vehicle_model
 
 logger = logging.getLogger(__name__)
 
-# ── session + dependency injection hooks ────────────────────────
-# In Phase 1 the bridge had no DB; sessions lived in this dict for the
-# lifetime of the process. With the LangGraph engine attached, the
-# *authoritative* state lives in the checkpointer (MemorySaver in Phase
-# 3, PostgresSaver in Phase 5). ``SESSION_STORE`` is still used for the
-# non-engine code paths and for caching a per-session
-# :class:`DiagnosticState` snapshot the bridge can mutate freely.
+# ── session + DI hooks ────────────────────────────────────────────────────────
+
 SESSION_STORE: dict[str, dict[str, Any]] = {}
 
-# A callable returning the current VIN. Set by ``set_vin_reader`` from
-# ``main.py`` (which wires in the OBD MCP client) or by tests. ``None``
-# means "no OBD adapter attached" — scan_request will skip the resolve
-# step rather than fail.
 VinReader = Callable[[], Union[str, Awaitable[str]]]
 DtcReader = Callable[[], Union[list[dict[str, Any]], Awaitable[list[dict[str, Any]]]]]
 PidReader = Callable[[], Union[list[dict[str, Any]], Awaitable[list[dict[str, Any]]]]]
@@ -64,34 +70,185 @@ _dtc_reader: Optional[DtcReader] = None
 _pid_reader: Optional[PidReader] = None
 _engine: Any | None = None
 
+# ── simulator singleton (lazy) ────────────────────────────────────────────────
+
+_simulator: Any | None = None  # ELM327Simulator — typed as Any to avoid circular
+
+
+def _get_simulator() -> Any:
+    """Return the process-level ELM327Simulator singleton."""
+    global _simulator
+    if _simulator is None:
+        from backend.services.connector.elm327_simulator import ELM327Simulator
+        _simulator = ELM327Simulator()
+    return _simulator
+
+
+def get_simulator() -> Any:
+    """Public accessor for the process-level ELM327 simulator singleton."""
+    return _get_simulator()
+
+
+def inject_simulator_fault(fault_name: str) -> None:
+    """Activate a named fault on the simulator (called by the debug endpoint)."""
+    _get_simulator().inject_fault(fault_name)
+
+
+def reset_simulator_fault() -> None:
+    """Remove the active fault from the simulator."""
+    _get_simulator().reset_fault()
+
+
+def get_simulator_status() -> dict[str, Any]:
+    sim = _get_simulator()
+    return {"active_fault": sim.active_fault}
+
+
+# ── streaming thresholds ──────────────────────────────────────────────────────
+
+# Lightweight in-bridge threshold check — runs every 500 ms without going
+# through the full sensor agent (which requires sensor_history to be populated).
+_STREAM_THRESHOLDS: dict[str, dict[str, float]] = {
+    "COOLANT_TEMP": {"warn_high": 100.0, "crit_high": 110.0},
+    "RPM":          {"warn_high": 5500.0, "crit_high": 6500.0},
+    "BATTERY":      {"warn_low": 12.0,   "crit_low": 11.5},
+    "FUEL_TRIM":    {"warn_high": 15.0,  "crit_high": 25.0,
+                     "warn_low": -15.0,  "crit_low": -25.0},
+    "ENGINE_LOAD":  {"warn_high": 80.0,  "crit_high": 95.0},
+}
+
+
+def _check_stream_thresholds(
+    pids: dict[str, float],
+) -> tuple[list[str], list[str]]:
+    """Return (anomaly_pid_list, critical_alert_strings).
+
+    anomaly_pid_list — PIDs above warning or critical level.
+    critical_alert_strings — human-readable strings for newly-critical PIDs
+        (caller is responsible for deduplication across ticks).
+    """
+    from backend.services.connector.elm327_simulator import _PID_META
+
+    anomaly_flags: list[str] = []
+    critical_alerts: list[str] = []
+
+    for pid, value in pids.items():
+        thresholds = _STREAM_THRESHOLDS.get(pid)
+        if thresholds is None:
+            continue
+
+        is_crit = (
+            ("crit_high" in thresholds and value > thresholds["crit_high"])
+            or ("crit_low" in thresholds and value < thresholds["crit_low"])
+        )
+        is_warn = (
+            ("warn_high" in thresholds and value > thresholds["warn_high"])
+            or ("warn_low" in thresholds and value < thresholds["warn_low"])
+        )
+
+        if is_crit or is_warn:
+            anomaly_flags.append(pid)
+
+        if is_crit:
+            meta = _PID_META.get(pid, {})
+            unit = meta.get("unit", "")
+            name = meta.get("name", pid)
+            critical_alerts.append(f"{name} {value:.1f}{unit} (critical)")
+
+    return anomaly_flags, critical_alerts
+
+
+# ── sensor stream background task ─────────────────────────────────────────────
+
+async def _sensor_stream_loop(
+    send_q: "asyncio.Queue[dict[str, Any] | None]",
+    interval: float = 0.5,
+) -> None:
+    """Push ``update_sensors`` notifications every ``interval`` seconds.
+
+    Runs as a background task for each connected WebSocket client. Cancelled
+    automatically when the client disconnects.
+    """
+    from backend.services.connector.elm327_simulator import _PID_META
+
+    sim = _get_simulator()
+    prev_crit_pids: set[str] = set()
+
+    while True:
+        await asyncio.sleep(interval)
+
+        try:
+            raw_pids = sim.read_live_pids()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("sensor stream: read_live_pids failed: %s", exc)
+            continue
+
+        ts = time.time()
+        anomaly_flags, all_crit_alerts = _check_stream_thresholds(raw_pids)
+
+        # Only emit a chat alert when a PID *enters* critical state
+        current_crit = {
+            pid for pid in anomaly_flags
+            if _STREAM_THRESHOLDS.get(pid, {}).get("crit_high") is not None
+            or _STREAM_THRESHOLDS.get(pid, {}).get("crit_low") is not None
+        }
+        new_crit_pids = current_crit - prev_crit_pids
+        prev_crit_pids = current_crit
+
+        # Build chat alerts only for newly-critical PIDs
+        critical_alerts: list[str] = []
+        if new_crit_pids:
+            for pid, value in raw_pids.items():
+                if pid not in new_crit_pids:
+                    continue
+                meta = _PID_META.get(pid, {})
+                critical_alerts.append(
+                    f"{meta.get('name', pid)} {value:.1f}{meta.get('unit', '')} (critical)"
+                )
+
+        pid_readings = [
+            {
+                "pid": pid,
+                "name": _PID_META.get(pid, {}).get("name", pid),
+                "value": value,
+                "unit": _PID_META.get(pid, {}).get("unit", ""),
+                "timestamp": ts,
+            }
+            for pid, value in raw_pids.items()
+        ]
+
+        await send_q.put(
+            {
+                "jsonrpc": "2.0",
+                "method": "update_sensors",
+                "params": {
+                    "pids": pid_readings,
+                    "anomaly_flags": anomaly_flags,
+                    "critical_alerts": critical_alerts,
+                    "timestamp": ts,
+                },
+            }
+        )
+
+
+# ── dependency injection ──────────────────────────────────────────────────────
 
 def set_vin_reader(reader: Optional[VinReader]) -> None:
-    """Install (or clear) the VIN-reading callback used by ``scan_request``.
-
-    The reader may be sync or async. Pass ``None`` to detach.
-    """
     global _vin_reader
     _vin_reader = reader
 
 
 def set_dtc_reader(reader: Optional[DtcReader]) -> None:
-    """Install (or clear) the DTC-reading callback used by ``scan_request``."""
     global _dtc_reader
     _dtc_reader = reader
 
 
 def set_pid_reader(reader: Optional[PidReader]) -> None:
-    """Install (or clear) the PID-reading callback used by ``scan_request``."""
     global _pid_reader
     _pid_reader = reader
 
 
 def set_engine(engine: Any | None) -> None:
-    """Install (or clear) the compiled LangGraph engine the bridge invokes.
-
-    When ``None``, ``user_message`` / ``scan_request`` fall back to the
-    Phase 1 stub handlers so legacy WS/validation tests stay green.
-    """
     global _engine
     _engine = engine
 
@@ -101,10 +258,20 @@ def get_engine() -> Any | None:
 
 
 def get_session(session_id: str) -> dict[str, Any]:
-    """Return the mutable session dict for ``session_id``, creating it on first use."""
     return SESSION_STORE.setdefault(session_id, {})
 
-# ── JSON-RPC 2.0 error codes ──────────────────────────────────
+
+def get_reader_status() -> dict[str, bool]:
+    return {
+        "vin_reader_set": _vin_reader is not None,
+        "dtc_reader_set": _dtc_reader is not None,
+        "pid_reader_set": _pid_reader is not None,
+        "engine_set": _engine is not None,
+    }
+
+
+# ── JSON-RPC 2.0 error codes ──────────────────────────────────────────────────
+
 PARSE_ERROR = -32700
 INVALID_REQUEST = -32600
 METHOD_NOT_FOUND = -32601
@@ -116,6 +283,9 @@ KNOWN_METHODS = frozenset({
     "scan_request",
     "part_selected",
     "feedback",
+    "confirmation_response",
+    "start_repair_workflow",
+    "step_outcome",
 })
 
 
@@ -131,17 +301,9 @@ def _result(req_id: Any, result: dict[str, Any]) -> dict[str, Any]:
 
 
 def validate_request(raw: Any) -> tuple[bool, dict[str, Any] | None]:
-    """Validate a parsed JSON object against the JSON-RPC 2.0 request shape.
-
-    Returns:
-        ``(True, None)`` if valid, otherwise ``(False, error_response)`` where
-        ``error_response`` is a JSON-RPC error object ready to send.
-    """
     if not isinstance(raw, dict):
         return False, _error(None, INVALID_REQUEST, "request must be a JSON object")
-
     req_id = raw.get("id")
-
     if raw.get("jsonrpc") != "2.0":
         return False, _error(req_id, INVALID_REQUEST, "jsonrpc must be '2.0'")
     if "method" not in raw or not isinstance(raw["method"], str):
@@ -150,23 +312,19 @@ def validate_request(raw: Any) -> tuple[bool, dict[str, Any] | None]:
         return False, _error(None, INVALID_REQUEST, "id is required (notifications not supported)")
     if not isinstance(req_id, (str, int)) and req_id is not None:
         return False, _error(None, INVALID_REQUEST, "id must be string, number, or null")
-
     params = raw.get("params", {})
     if not isinstance(params, dict):
         return False, _error(req_id, INVALID_PARAMS, "params must be an object")
-
     return True, None
 
 
-# ── Engine-aware session state helpers ──────────────────────────
+# ── engine helpers ────────────────────────────────────────────────────────────
 
 def _diagnostic_state(session_id: str) -> DiagnosticState:
-    """Return (or create) the per-session DiagnosticState shadow copy."""
     session = get_session(session_id)
     state = session.get("diagnostic_state")
     if state is None:
         state = empty_state(session_id)
-        # Surface any vehicle info that scan_request already cached.
         if "vehicle_profile_id" in session:
             state["vehicle_profile_id"] = session["vehicle_profile_id"]
         if "vin" in session:
@@ -180,9 +338,7 @@ def _diagnostic_state(session_id: str) -> DiagnosticState:
 
 
 def _drain_pending_commands(state: DiagnosticState) -> list[dict[str, Any]]:
-    """Pop any 3D/bridge commands the agents queued on this turn."""
     commands = state.get("pending_commands") or []  # type: ignore[typeddict-item]
-    # Clear so the next turn starts empty
     if commands:
         state["pending_commands"] = []  # type: ignore[typeddict-item]
     return list(commands)
@@ -195,44 +351,217 @@ def _last_assistant_message(state: DiagnosticState) -> dict[str, Any] | None:
     return None
 
 
+def _fallback_ai_text(
+    diagnoses: list[dict[str, Any]],
+    repair_steps: list[dict[str, Any]],
+    next_agent: Any,
+) -> str:
+    """Build deterministic assistant text when no LLM-authored message exists."""
+    if diagnoses:
+        top = diagnoses[0]
+        summary = (
+            str(top.get("cause") or top.get("summary") or "analysis available").strip()
+        )
+        confidence = float(top.get("confidence", 0.0) or 0.0)
+        action = str(top.get("recommended_action") or "").strip()
+        text = (
+            f"Fallback analysis: {summary} "
+            f"(confidence {confidence:.2f})."
+        )
+        if action:
+            text += f" Recommended next action: {action}"
+        return text
+    if repair_steps:
+        first = repair_steps[0]
+        instruction = str(first.get("instruction") or "").strip()
+        if instruction:
+            return (
+                f"Fallback repair workflow prepared with {len(repair_steps)} steps. "
+                f"Start with step 1: {instruction}"
+            )
+        return f"Fallback repair workflow prepared with {len(repair_steps)} steps."
+    if str(next_agent) == "END":
+        return "Fallback mode: no additional actions were produced for this request."
+    return (
+        "Fallback mode active: engine completed deterministically but no narrative "
+        "assistant text was produced."
+    )
+
+
 def _build_ai_response(state: DiagnosticState) -> dict[str, Any]:
-    """Summarize the agent run into the JSON-RPC ``ai_response`` payload."""
     assistant = _last_assistant_message(state) or {}
     diagnoses = state.get("diagnoses") or []
     top = diagnoses[0] if diagnoses else None
+    repair_steps = state.get("repair_steps") or []
+    text = str(assistant.get("content") or "").strip()
+    if not text:
+        text = _fallback_ai_text(diagnoses, repair_steps, state.get("next_agent"))
     return {
-        "text": assistant.get("content", ""),
+        "text": text,
         "confidence": float(top.get("confidence", 0.0)) if top else 0.0,
         "diagnoses": [
             {
                 "id": d.get("id"),
-                "cause": d.get("cause") or d.get("summary", ""),
+                "summary": d.get("cause") or d.get("summary", ""),
                 "confidence": d.get("confidence"),
-                "affected_part_uids": d.get("affected_part_uids") or [],
-                "severity": d.get("severity", "info"),
+                "affectedPartUids": d.get("affected_part_uids") or [],
+                "rootCausePartUid": d.get("root_cause_part_uid") or (
+                    d.get("affected_part_uids") or [None]
+                )[0],
+                "severity": d.get("severity", "medium"),
+                "evidence": d.get("evidence") or [],
+                "alternatives": d.get("alternatives") or [],
+                "recommendedAction": d.get("recommended_action") or "",
+                "safetyCritical": bool(d.get("safety_critical", False)),
             }
             for d in diagnoses
         ],
         "citations": assistant.get("citations") or [],
-        "repair_steps": state.get("repair_steps") or [],
+        "repair_steps": repair_steps,
         "next_agent": state.get("next_agent"),
     }
+
+
+def _normalize_dtcs(raw_dtcs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Normalize raw DTCs into the client-facing DetectedDTC shape.
+
+    Client expects:
+      { code, description, severity, status, affectedPartUids }
+    """
+
+    def _severity(raw: Any) -> str:
+        s = str(raw or "").strip().lower()
+        if s in {"critical", "high", "medium", "low"}:
+            return s
+        if s in {"warning", "warn"}:
+            return "medium"
+        if s in {"info", "informational"}:
+            return "low"
+        return "medium"
+
+    def _status(d: dict[str, Any]) -> str:
+        s = str(d.get("status") or "").strip().lower()
+        if s in {"stored", "pending", "permanent"}:
+            return s
+        if bool(d.get("permanent", False)):
+            return "permanent"
+        if bool(d.get("pending", False)):
+            return "pending"
+        return "stored"
+
+    normalized: list[dict[str, Any]] = []
+    for d in raw_dtcs or []:
+        if not isinstance(d, dict):
+            continue
+        code = str(d.get("code") or "").strip().upper()
+        if not code:
+            continue
+        normalized.append(
+            {
+                "code": code,
+                "description": str(d.get("description") or ""),
+                "severity": _severity(d.get("severity")),
+                "status": _status(d),
+                "affectedPartUids": (
+                    list(d.get("affectedPartUids"))
+                    if isinstance(d.get("affectedPartUids"), list)
+                    else list(d.get("affected_part_uids"))
+                    if isinstance(d.get("affected_part_uids"), list)
+                    else []
+                ),
+            }
+        )
+    return normalized
+
+
+# ── DTC → disassembly_sequences.json key mapping ─────────────────────────────
+# Must match the keys in client/public/assets/vehicles/<id>/disassembly_sequences.json.
+_DTC_TO_SEQUENCE: dict[str, str] = {
+    # Ignition misfire + coil primary circuit faults → cylinder-specific spark plug sequences
+    "P0301": "spark_plug_cyl1",
+    "P0351": "spark_plug_cyl1",
+    "P0302": "spark_plug_cyl2",
+    "P0352": "spark_plug_cyl2",
+    "P0303": "spark_plug_cyl3",
+    "P0353": "spark_plug_cyl3",
+    "P0304": "spark_plug_cyl4",
+    "P0354": "spark_plug_cyl4",
+    # MAF / fuel-trim / lean codes → air filter replacement
+    "P0101": "air_filter_replacement",
+    "P0171": "air_filter_replacement",
+    "P0174": "air_filter_replacement",
+}
+
+
+def _dtc_to_sequence_id(dtc_codes: list[Any]) -> str | None:
+    """Return the first matching sequence ID for the given DTC list, or None."""
+    for entry in dtc_codes or []:
+        code = str(entry.get("code") if isinstance(entry, dict) else entry).strip().upper()
+        seq = _DTC_TO_SEQUENCE.get(code)
+        if seq:
+            return seq
+    return None
+
+
+async def _maybe_publish_workflow_start(
+    *,
+    session: dict[str, Any],
+    session_id: str,
+    state: DiagnosticState,
+    bus: EventBus,
+) -> None:
+    steps = state.get("repair_steps") or []
+    if not isinstance(steps, list) or not steps:
+        return
+
+    # Only emit when the workflow step list changes.
+    steps_fingerprint = json.dumps(steps, sort_keys=True, default=str)
+    if session.get("_workflow_steps_fp") == steps_fingerprint:
+        return
+
+    # Derive a stable sequence_id from the active DTCs so ExplodedView can
+    # resolve the correct disassembly_sequences.json key.  Fall back to a
+    # generic ID (no explosion animation) only when no mapping exists.
+    dtc_codes = state.get("dtc_codes") or []
+    sequence_id = _dtc_to_sequence_id(dtc_codes) or f"wf-{uuid.uuid4().hex[:12]}"
+    if sequence_id.startswith("wf-"):
+        logger.warning(
+            "_maybe_publish_workflow_start: no sequence mapping for DTCs %s — "
+            "3D explosion will not play",
+            [str(d.get("code") if isinstance(d, dict) else d) for d in dtc_codes],
+        )
+
+    session["_workflow_steps_fp"] = steps_fingerprint
+    session["workflow_sequence_id"] = sequence_id
+
+    await bus.publish(
+        "workflow.start",
+        {"session_id": session_id, "steps": steps, "sequence_id": sequence_id},
+    )
 
 
 async def _invoke_engine(
     state: DiagnosticState, session_id: str
 ) -> tuple[DiagnosticState, str | None]:
-    """Run the compiled engine with the shared recursion / thread config.
-
-    Returns the updated state and an optional error string if the engine
-    hit its recursion limit. The bridge never lets a graph error escape
-    to the WS client.
-    """
     assert _engine is not None
-    from backend.core.engine import engine_config  # late import to avoid cycles
+    from backend.core.engine import engine_config
 
     try:
+        logger.info(
+            "engine.invoke session=%s dtcs=%d diagnoses=%d next=%s",
+            session_id,
+            len(state.get("dtc_codes") or []),
+            len(state.get("diagnoses") or []),
+            state.get("next_agent") or "-",
+        )
         result = await _engine.ainvoke(state, config=engine_config(session_id))
+        logger.info(
+            "engine.return session=%s diagnoses=%d repair_steps=%d next=%s",
+            session_id,
+            len(result.get("diagnoses") or []),
+            len(result.get("repair_steps") or []),
+            result.get("next_agent") or "-",
+        )
         return result, None
     except GraphRecursionError as exc:
         logger.warning("engine recursion limit hit for session %s: %s", session_id, exc)
@@ -252,10 +581,7 @@ async def _invoke_engine(
         return state, f"engine error: {type(exc).__name__}: {exc}"
 
 
-# ── Handlers ─────────────────────────────────────────────────────
-# When no engine is installed, the handlers return the Phase 1 stub
-# responses so existing WS tests stay green. When an engine is installed
-# they drive the full LangGraph pipeline and return an enriched payload.
+# ── Handlers ──────────────────────────────────────────────────────────────────
 
 async def handle_user_message(params: dict[str, Any], bus: EventBus) -> dict[str, Any]:
     text = params.get("text", "")
@@ -265,6 +591,15 @@ async def handle_user_message(params: dict[str, Any], bus: EventBus) -> dict[str
         return {"status": "ok", "method": "user_message", "received_chars": len(text)}
 
     session_id = params.get("session_id", "default")
+    turn_id = f"turn-{uuid.uuid4().hex[:8]}"
+    logger.info(
+        "bridge.user_message.start turn=%s session=%s text_len=%d selected_part=%s",
+        turn_id,
+        session_id,
+        len(text or ""),
+        params.get("selected_part_uid") or "-",
+    )
+    session = get_session(session_id)
     state = _diagnostic_state(session_id)
 
     user_msg: dict[str, Any] = {"role": "user", "content": text}
@@ -282,6 +617,18 @@ async def handle_user_message(params: dict[str, Any], bus: EventBus) -> dict[str
     for cmd in commands:
         await bus.publish("bridge.command", cmd)
     await bus.publish("chat.ai_response", ai_response)
+    await _maybe_publish_workflow_start(
+        session=session, session_id=session_id, state=state, bus=bus
+    )
+    logger.info(
+        "bridge.user_message.end turn=%s session=%s diagnoses=%d commands=%d next=%s engine_error=%s",
+        turn_id,
+        session_id,
+        len(state.get("diagnoses") or []),
+        len(commands),
+        state.get("next_agent") or "-",
+        engine_error or "none",
+    )
 
     return {
         "status": "ok",
@@ -295,28 +642,21 @@ async def handle_user_message(params: dict[str, Any], bus: EventBus) -> dict[str
 
 
 async def handle_scan_request(params: dict[str, Any], bus: EventBus) -> dict[str, Any]:
-    """Begin a diagnostic scan: resolve the vehicle, then publish the request.
-
-    The scan pipeline is the entry point for vehicle identification. We
-    read the VIN from the OBD adapter (when one is attached), resolve it
-    against the asset manifest, store the resulting :class:`VehicleProfile`
-    in the session, and embed a ``set_vehicle`` payload in the response so
-    the client can swap in the correct GLB and metadata.
-
-    Missing VIN reader → vehicle resolution is skipped (the response still
-    carries ``status: ok`` and the scan event still publishes), so the
-    bridge stays useful for offline tests and disconnected adapters.
-
-    When a LangGraph engine is installed, the handler also reads DTCs and
-    PIDs (via their registered readers), injects a synthetic user message
-    summarising the scan, and runs the full diagnostic pipeline. The
-    response then carries ``ai_response``, ``commands``, and the enriched
-    engine payload alongside the legacy ``vehicle`` / ``set_vehicle``
-    fields.
-    """
     scan_type = params.get("scan_type", "quick")
     session_id = params.get("session_id", "default")
+    turn_id = f"turn-{uuid.uuid4().hex[:8]}"
+    logger.info(
+        "bridge.scan_request.start turn=%s session=%s scan_type=%s",
+        turn_id,
+        session_id,
+        scan_type,
+    )
     session = get_session(session_id)
+
+    await bus.publish(
+        "scan.progress",
+        {"session_id": session_id, "status": "Connecting..."},
+    )
 
     result: dict[str, Any] = {
         "status": "ok",
@@ -325,13 +665,16 @@ async def handle_scan_request(params: dict[str, Any], bus: EventBus) -> dict[str
         "session_id": session_id,
     }
 
-    # ── vehicle identification ──────────────────────────────────
     if _vin_reader is not None:
+        await bus.publish(
+            "scan.progress",
+            {"session_id": session_id, "status": "Reading VIN..."},
+        )
         vin = await _read_vin_safely()
         if vin:
             try:
                 profile: VehicleProfile = resolve_vehicle_model(vin)
-            except Exception as exc:                          # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001
                 logger.warning("scan_request: vehicle resolve failed for %s: %s", vin, exc)
             else:
                 payload = profile.to_client_payload()
@@ -344,12 +687,62 @@ async def handle_scan_request(params: dict[str, Any], bus: EventBus) -> dict[str
 
     await bus.publish("scan.requested", {"scan_type": scan_type, "session_id": session_id})
 
+    # Always attempt safe reads so scan_request is useful even when the engine
+    # is not installed (fail-soft dev mode).
+    await bus.publish(
+        "scan.progress",
+        {"session_id": session_id, "status": "Reading DTCs..."},
+    )
+    dtcs = await _read_dtcs_safely()
+    normalized_dtcs = _normalize_dtcs(dtcs or [])
+    for dtc in normalized_dtcs:
+        await bus.publish("scan.dtc_detected", dtc)
+
+    await bus.publish(
+        "scan.progress",
+        {"session_id": session_id, "status": "Scanning ECUs..."},
+    )
+    pids = await _read_pids_safely()
+    result["dtcs"] = normalized_dtcs
+    result["pids"] = pids or []
+    logger.info(
+        "scan_request: session=%s vin=%s dtcs=%d pids=%d engine=%s",
+        session_id,
+        "set" if session.get("vin") else "unset",
+        len(result["dtcs"]),
+        len(result["pids"]),
+        "on" if _engine is not None else "off",
+    )
+    await bus.publish(
+        "scan.complete",
+        {
+            "session_id": session_id,
+            "scan_type": scan_type,
+            "dtcs": result["dtcs"],
+            "pids": result["pids"],
+            "vehicle": result.get("vehicle"),
+        },
+    )
+    logger.info(
+        "bridge.scan_request.reads turn=%s session=%s dtcs=%d pids=%d",
+        turn_id,
+        session_id,
+        len(result["dtcs"]),
+        len(result["pids"]),
+    )
+
     if _engine is None:
+        logger.info(
+            "bridge.scan_request.end turn=%s session=%s engine=off",
+            turn_id,
+            session_id,
+        )
         return result
 
-    # ── engine-driven scan pipeline ─────────────────────────────
-    dtcs = await _read_dtcs_safely()
-    pids = await _read_pids_safely()
+    await bus.publish(
+        "scan.progress",
+        {"session_id": session_id, "status": "Analyzing..."},
+    )
 
     state = _diagnostic_state(session_id)
     if dtcs:
@@ -361,7 +754,7 @@ async def handle_scan_request(params: dict[str, Any], bus: EventBus) -> dict[str
     synthetic = (
         f"Vehicle scanned. {len(dtcs or [])} DTCs found"
         + (f": {', '.join(codes)}" if codes else "")
-        + ". Analyze these results."
+        + ". What caused these fault codes?"
     )
     state.setdefault("messages", []).append({"role": "user", "content": synthetic})
 
@@ -374,9 +767,19 @@ async def handle_scan_request(params: dict[str, Any], bus: EventBus) -> dict[str
     for cmd in commands:
         await bus.publish("bridge.command", cmd)
     await bus.publish("chat.ai_response", ai_response)
+    await _maybe_publish_workflow_start(
+        session=session, session_id=session_id, state=state, bus=bus
+    )
+    logger.info(
+        "bridge.scan_request.end turn=%s session=%s diagnoses=%d commands=%d next=%s engine_error=%s",
+        turn_id,
+        session_id,
+        len(state.get("diagnoses") or []),
+        len(commands),
+        state.get("next_agent") or "-",
+        engine_error or "none",
+    )
 
-    result["dtcs"] = dtcs or []
-    result["pids"] = pids or []
     result["synthetic_prompt"] = synthetic
     result["ai_response"] = ai_response
     result["commands"] = commands
@@ -384,46 +787,103 @@ async def handle_scan_request(params: dict[str, Any], bus: EventBus) -> dict[str
     return result
 
 
-async def _read_vin_safely() -> str:
-    """Invoke the registered VIN reader, tolerating sync/async and errors."""
-    if _vin_reader is None:
-        return ""
-    try:
-        outcome = _vin_reader()
-        if hasattr(outcome, "__await__"):
-            outcome = await outcome  # type: ignore[assignment]
-        return str(outcome or "")
-    except Exception as exc:                                  # noqa: BLE001
-        logger.warning("scan_request: VIN reader raised: %s", exc)
-        return ""
+async def handle_confirmation_response(
+    params: dict[str, Any], bus: EventBus
+) -> dict[str, Any]:
+    request_id = params.get("request_id", "")
+    confirmed = bool(params.get("confirmed", False))
+    selected = params.get("selected_alternative")
+    await bus.publish(
+        "confirmation.response",
+        {"request_id": request_id, "confirmed": confirmed, "selected": selected},
+    )
+    return {
+        "status": "ok",
+        "method": "confirmation_response",
+        "request_id": request_id,
+        "confirmed": confirmed,
+    }
 
 
-async def _read_dtcs_safely() -> list[dict[str, Any]]:
-    """Invoke the registered DTC reader, tolerating sync/async and errors."""
-    if _dtc_reader is None:
-        return []
-    try:
-        outcome = _dtc_reader()
-        if hasattr(outcome, "__await__"):
-            outcome = await outcome  # type: ignore[assignment]
-        return list(outcome or [])
-    except Exception as exc:                                  # noqa: BLE001
-        logger.warning("scan_request: DTC reader raised: %s", exc)
-        return []
+async def handle_start_repair_workflow(
+    params: dict[str, Any], bus: EventBus
+) -> dict[str, Any]:
+    diagnosis_id = params.get("diagnosis_id", "")
+    session_id = params.get("session_id", "default")
+    await bus.publish(
+        "repair.start",
+        {"diagnosis_id": diagnosis_id, "session_id": session_id},
+    )
+    return {
+        "status": "ok",
+        "method": "start_repair_workflow",
+        "diagnosis_id": diagnosis_id,
+    }
 
 
-async def _read_pids_safely() -> list[dict[str, Any]]:
-    """Invoke the registered PID reader, tolerating sync/async and errors."""
-    if _pid_reader is None:
-        return []
-    try:
-        outcome = _pid_reader()
-        if hasattr(outcome, "__await__"):
-            outcome = await outcome  # type: ignore[assignment]
-        return list(outcome or [])
-    except Exception as exc:                                  # noqa: BLE001
-        logger.warning("scan_request: PID reader raised: %s", exc)
-        return []
+async def handle_step_outcome(
+    params: dict[str, Any], bus: EventBus
+) -> dict[str, Any]:
+    from backend.agents.troubleshoot_agent import TroubleshootAgent
+
+    session_id = str(params.get("session_id") or "default")
+    step_index = int(params.get("step_index") or 0)
+    outcome = str(params.get("outcome") or "").strip().lower()
+    details = (
+        params.get("details")
+        if isinstance(params.get("details"), str)
+        else params.get("reason")
+    )
+    details_str = str(details).strip() if details else None
+    state = _diagnostic_state(session_id)
+
+    TroubleshootAgent.record_step_outcome(
+        state=state,
+        step_index=step_index,
+        outcome=outcome,
+        details=details_str,
+    )
+
+    steps = state.get("repair_steps") or []
+    next_index = step_index + 1
+    has_next = next_index <= len(steps)
+    ai_response: dict[str, Any] | None = None
+
+    if outcome in {"pass", "skip"} and has_next:
+        next_step = next((s for s in steps if int(s.get("index", 0)) == next_index), None)
+        if next_step:
+            TroubleshootAgent.queue_step_commands(state, next_step)
+            ai_response = {
+                "text": f"Proceeding to step {next_index}: {next_step.get('instruction', '')}",
+                "confidence": 0.9,
+                "diagnoses": [],
+                "citations": [],
+            }
+    elif outcome == "fail":
+        ai_response = {
+            "text": "Let me reassess based on that issue before continuing.",
+            "confidence": 0.7,
+            "diagnoses": [],
+            "citations": [],
+        }
+
+    get_session(session_id)["diagnostic_state"] = state
+    commands = _drain_pending_commands(state)
+    for cmd in commands:
+        await bus.publish("bridge.command", cmd)
+    if ai_response:
+        await bus.publish("chat.ai_response", ai_response)
+
+    return {
+        "status": "ok",
+        "method": "step_outcome",
+        "session_id": session_id,
+        "step_index": step_index,
+        "outcome": outcome,
+        "has_next_step": has_next,
+        "commands": commands,
+        "ai_response": ai_response,
+    }
 
 
 async def handle_part_selected(params: dict[str, Any], bus: EventBus) -> dict[str, Any]:
@@ -440,7 +900,6 @@ async def handle_feedback(params: dict[str, Any], bus: EventBus) -> dict[str, An
 
 
 async def dispatch(method: str, params: dict[str, Any], bus: EventBus) -> dict[str, Any]:
-    """Route a validated request to its handler. Caller has checked the method exists."""
     match method:
         case "user_message":
             return await handle_user_message(params, bus)
@@ -450,12 +909,17 @@ async def dispatch(method: str, params: dict[str, Any], bus: EventBus) -> dict[s
             return await handle_part_selected(params, bus)
         case "feedback":
             return await handle_feedback(params, bus)
+        case "confirmation_response":
+            return await handle_confirmation_response(params, bus)
+        case "start_repair_workflow":
+            return await handle_start_repair_workflow(params, bus)
+        case "step_outcome":
+            return await handle_step_outcome(params, bus)
         case _:
             raise KeyError(method)
 
 
 async def handle_message(raw_text: str, bus: EventBus) -> dict[str, Any]:
-    """Parse, validate, dispatch one WebSocket frame and return the response dict."""
     try:
         parsed = json.loads(raw_text)
     except json.JSONDecodeError as exc:
@@ -471,34 +935,161 @@ async def handle_message(raw_text: str, bus: EventBus) -> dict[str, Any]:
     params = parsed.get("params", {}) or {}
 
     if method not in KNOWN_METHODS:
-        return _error(req_id, METHOD_NOT_FOUND, f"method '{method}' not found", data={"known": sorted(KNOWN_METHODS)})
+        return _error(
+            req_id,
+            METHOD_NOT_FOUND,
+            f"method '{method}' not found",
+            data={"known": sorted(KNOWN_METHODS)},
+        )
 
     try:
         result = await dispatch(method, params, bus)
-    except Exception as exc:                                # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
         logger.exception("bridge: handler for %s failed", method)
         return _error(req_id, INTERNAL_ERROR, str(exc))
 
     return _result(req_id, result)
 
 
+# ── WebSocket endpoint ────────────────────────────────────────────────────────
+
 async def websocket_endpoint(ws: WebSocket) -> None:
-    """Accept the connection and serve JSON-RPC requests until disconnect."""
+    """Accept the connection and serve JSON-RPC requests until disconnect.
+
+    Three concurrent tasks run for every connected client:
+
+    1. **Drain loop** — serialises all outgoing writes to the socket.
+    2. **Sensor push loop** — every 500 ms pushes ``update_sensors``.
+    3. **Receiver loop** (this coroutine) — reads incoming frames and
+       enqueues response dicts.
+
+    An ``asyncio.Queue`` acts as the single write channel so Starlette's
+    non-concurrent WebSocket send is never called from two coroutines
+    simultaneously.
+    """
     await ws.accept()
     bus = get_event_bus()
     client = f"{ws.client.host}:{ws.client.port}" if ws.client else "unknown"
     logger.info("bridge: client connected (%s)", client)
 
+    # None is the sentinel that stops the drain loop
+    send_q: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+
+    async def _on_ai_response(_subject: str, payload: dict[str, Any]) -> None:
+        await send_q.put({"jsonrpc": "2.0", "method": "ai_response", "params": payload})
+
+    async def _on_bridge_command(_subject: str, payload: dict[str, Any]) -> None:
+        method = str(payload.get("method") or "")
+        params = payload.get("params") if isinstance(payload.get("params"), dict) else {}
+        if not method:
+            return
+        await send_q.put({"jsonrpc": "2.0", "method": method, "params": params})
+
+    async def _on_scan_complete(_subject: str, payload: dict[str, Any]) -> None:
+        await send_q.put({"jsonrpc": "2.0", "method": "scan_complete", "params": payload})
+
+    async def _on_scan_progress(_subject: str, payload: dict[str, Any]) -> None:
+        await send_q.put({"jsonrpc": "2.0", "method": "scan_progress", "params": payload})
+
+    async def _on_dtc_detected(_subject: str, payload: dict[str, Any]) -> None:
+        await send_q.put({"jsonrpc": "2.0", "method": "dtc_detected", "params": payload})
+
+    async def _on_workflow_start(_subject: str, payload: dict[str, Any]) -> None:
+        await send_q.put({"jsonrpc": "2.0", "method": "start_workflow", "params": payload})
+
+    await bus.subscribe("chat.ai_response", _on_ai_response)
+    await bus.subscribe("bridge.command", _on_bridge_command)
+    await bus.subscribe("scan.complete", _on_scan_complete)
+    await bus.subscribe("scan.progress", _on_scan_progress)
+    await bus.subscribe("scan.dtc_detected", _on_dtc_detected)
+    await bus.subscribe("workflow.start", _on_workflow_start)
+
+    async def _drain() -> None:
+        """Pop from send_q and write to the socket; stops on None sentinel."""
+        while True:
+            msg = await send_q.get()
+            if msg is None:
+                return
+            try:
+                await ws.send_json(msg)
+            except Exception:  # noqa: BLE001
+                return
+
+    drain_task = asyncio.create_task(_drain())
+    sensor_task = asyncio.create_task(_sensor_stream_loop(send_q))
+
     try:
         while True:
             raw = await ws.receive_text()
             response = await handle_message(raw, bus)
-            await ws.send_json(response)
+            await send_q.put(response)
     except WebSocketDisconnect:
         logger.info("bridge: client disconnected (%s)", client)
-    except Exception:                                       # noqa: BLE001
+    except Exception:  # noqa: BLE001
         logger.exception("bridge: unexpected error for %s", client)
         try:
             await ws.close(code=1011)
         except RuntimeError:
             pass
+    finally:
+        try:
+            await bus.unsubscribe("chat.ai_response", _on_ai_response)
+            await bus.unsubscribe("bridge.command", _on_bridge_command)
+            await bus.unsubscribe("scan.complete", _on_scan_complete)
+            await bus.unsubscribe("scan.progress", _on_scan_progress)
+            await bus.unsubscribe("scan.dtc_detected", _on_dtc_detected)
+            await bus.unsubscribe("workflow.start", _on_workflow_start)
+        except Exception:  # noqa: BLE001
+            pass
+        sensor_task.cancel()
+        try:
+            await sensor_task
+        except asyncio.CancelledError:
+            pass
+        # Stop the drain loop and wait for it to flush the queue
+        await send_q.put(None)
+        try:
+            await asyncio.wait_for(drain_task, timeout=2.0)
+        except (asyncio.TimeoutError, asyncio.CancelledError):
+            drain_task.cancel()
+
+
+# ── VIN / DTC / PID readers ───────────────────────────────────────────────────
+
+async def _read_vin_safely() -> str:
+    if _vin_reader is None:
+        return ""
+    try:
+        outcome = _vin_reader()
+        if hasattr(outcome, "__await__"):
+            outcome = await outcome  # type: ignore[assignment]
+        return str(outcome or "")
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("scan_request: VIN reader raised: %s", exc)
+        return ""
+
+
+async def _read_dtcs_safely() -> list[dict[str, Any]]:
+    if _dtc_reader is None:
+        return []
+    try:
+        outcome = _dtc_reader()
+        if hasattr(outcome, "__await__"):
+            outcome = await outcome  # type: ignore[assignment]
+        return list(outcome or [])
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("scan_request: DTC reader raised: %s", exc)
+        return []
+
+
+async def _read_pids_safely() -> list[dict[str, Any]]:
+    if _pid_reader is None:
+        return []
+    try:
+        outcome = _pid_reader()
+        if hasattr(outcome, "__await__"):
+            outcome = await outcome  # type: ignore[assignment]
+        return list(outcome or [])
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("scan_request: PID reader raised: %s", exc)
+        return []

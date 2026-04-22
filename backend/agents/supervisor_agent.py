@@ -26,11 +26,37 @@ from backend.core.state import DiagnosticState
 
 logger = logging.getLogger("autodiag.agents.supervisor")
 
+# DTC code pattern: P/B/C/U followed by 4 digits (e.g. P0301, U0100)
+_DTC_RE = re.compile(r"\b[PBCU]\d{4}\b", re.IGNORECASE)
+
+# Action words that signal a repair/troubleshoot intent
+_TROUBLESHOOT_ACTIONS = frozenset({
+    "fix", "repair", "replace", "steps", "step", "procedure",
+    "how to fix", "walk me through", "troubleshoot", "troubleshooting",
+    "guide", "diagnose", "resolve", "what do i do",
+})
+
 
 VALID_INTENTS: frozenset[str] = frozenset(
     {"scan", "diagnostic", "troubleshoot", "sensor", "knowledge", "end"}
 )
 DEFAULT_INTENT = "knowledge"
+
+
+def _state_based_intent(state: DiagnosticState) -> str:
+    """Rule-based fallback intent when the LLM is unavailable or fails.
+
+    Drives the pipeline forward deterministically so dev environments without
+    a configured LLM still produce useful output instead of the knowledge
+    agent's "I couldn't find this" fallback every time.
+    """
+    dtcs = state.get("dtc_codes") or []
+    diagnoses = state.get("diagnoses") or []
+    if dtcs and not diagnoses:
+        return "diagnostic"
+    if diagnoses:
+        return "troubleshoot"
+    return DEFAULT_INTENT
 
 
 SUPERVISOR_PROMPT = """You are the supervisor for an automotive diagnostic AI.
@@ -44,13 +70,26 @@ Current session state:
 - Selected part: {selected_part}
 - Active repair step: {active_repair_step}
 
-Available intents:
-- scan         — technician wants to scan the vehicle for DTCs or live PIDs
-- diagnostic   — root-cause analysis of DTCs or symptoms (why is X happening)
-- troubleshoot — step-by-step repair instructions for a known problem
-- sensor       — inspect live sensor readings, gauges, or anomalies
-- knowledge    — factual lookup: torque specs, part numbers, manuals, diagrams
-- end          — conversation is finished (greetings, goodbyes, thanks)
+Available intents — read carefully, the boundaries matter:
+- scan         — technician explicitly wants to scan the vehicle for DTCs or live PIDs
+                 (e.g. "scan the car", "read fault codes", "check live data")
+- diagnostic   — root-cause analysis: WHY is a fault happening, what caused it
+                 (e.g. "why is P0301 firing", "what caused this misfire")
+- troubleshoot — HOW to fix a fault: step-by-step repair procedure or walk-through
+                 (e.g. "how do I fix P0171", "steps to replace spark plug",
+                  "walk me through this repair", "show me the repair procedure")
+- sensor       — inspect, graph, or explain live sensor readings or anomalies
+                 (e.g. "show RPM", "why is coolant temp high", "check fuel trim")
+- knowledge    — look up a specific FACT from the service manual: torque values,
+                 part numbers, fluid specs, wiring diagrams
+                 (e.g. "spark plug torque spec", "wiring diagram for MAF sensor",
+                  "what part number is the oxygen sensor")
+- end          — conversation is finished: greetings, goodbyes, thanks, small talk
+
+Key distinction — troubleshoot vs knowledge:
+- "show me the steps to fix P0171" → troubleshoot  (action: repair procedure)
+- "what causes P0171" → diagnostic  (action: root cause)
+- "what is the torque for spark plugs" → knowledge  (action: look up a spec)
 
 Technician message:
 "{user_message}"
@@ -72,8 +111,16 @@ class SupervisorAgent(AgentInterface):
 
         raw_text = ""
         llm_error: str | None = None
-        if self.llm is None:
-            intent = DEFAULT_INTENT
+
+        # Rule-based pre-filter: catches high-confidence cases (DTC + action/causal
+        # words) without spending an LLM call, and avoids known misclassifications.
+        rule_intent = _rule_based_intent(user_message)
+
+        if rule_intent is not None:
+            intent = rule_intent
+            logger.info("supervisor pre-filter matched intent=%s", intent)
+        elif self.llm is None:
+            intent = _state_based_intent(state)
             llm_error = "no llm configured"
         else:
             try:
@@ -85,13 +132,13 @@ class SupervisorAgent(AgentInterface):
                 raw_text = getattr(response, "text", "") or ""
                 if getattr(response, "is_error", False):
                     llm_error = getattr(response, "error", "llm error")
-                    intent = DEFAULT_INTENT
+                    intent = _state_based_intent(state)
                 else:
                     intent = _parse_intent(raw_text)
             except Exception as exc:  # noqa: BLE001 — supervisor must never crash the graph
                 llm_error = f"{type(exc).__name__}: {exc}"
                 logger.warning("supervisor llm call failed: %s", llm_error)
-                intent = DEFAULT_INTENT
+                intent = _state_based_intent(state)
 
         next_agent = _normalize_to_state(intent)
         state["next_agent"] = next_agent  # type: ignore[typeddict-item]
@@ -151,6 +198,29 @@ def _state_summary(state: DiagnosticState) -> dict[str, Any]:
         "selected_part": state.get("selected_part_uid") or "none",
         "active_repair_step": active_step if active_step is not None else "none",
     }
+
+
+def _rule_based_intent(message: str) -> str | None:
+    """Fast rule-based pre-filter — returns an intent or None (defer to LLM).
+
+    Catches the highest-confidence cases so the LLM doesn't misclassify them:
+    - A DTC code + repair action word → ``troubleshoot``
+    - A DTC code + causal question word → ``diagnostic``
+
+    Returns ``None`` for everything else so the LLM handles it.
+    """
+    low = message.lower()
+    has_dtc = bool(_DTC_RE.search(message))
+
+    if has_dtc:
+        # Any action word alongside a DTC → troubleshoot
+        if any(action in low for action in _TROUBLESHOOT_ACTIONS):
+            return "troubleshoot"
+        # Causal question words alongside a DTC → diagnostic
+        if any(w in low for w in ("why", "what cause", "what caused", "root cause")):
+            return "diagnostic"
+
+    return None
 
 
 def _parse_intent(text: str) -> str:

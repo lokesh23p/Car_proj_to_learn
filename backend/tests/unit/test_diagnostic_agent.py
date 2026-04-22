@@ -342,6 +342,71 @@ class TestAuditAndState:
         assert result["next_agent"] == "supervisor"
         assert result["audit_log"][-1]["outputs"]["note"].startswith("no DTCs")
 
+    # ── Issue 2: stale assistant message from prior agent turn ───────
+
+    @pytest.mark.asyncio
+    async def test_execute_appends_new_assistant_message(self, resolver: DtcResolver) -> None:
+        """execute() must append a fresh assistant message so bridge text is not stale."""
+        agent = DiagnosticAgent(
+            llm=_llm_returning_json({
+                "diagnoses": [{
+                    "cause": "Spark plug fouled — cylinder 1 misfire",
+                    "confidence": 0.90,
+                    "evidence": ["P0301"],
+                    "affected_part_uids": ["PWR.ENG.IGN.CYLHEAD.SPARKPLUG.CYL1"],
+                    "severity": "warning",
+                    "recommended_action": "Replace spark plug",
+                }]
+            }),
+            tools={"dtc_resolver": resolver},
+        )
+        state = _state_with_dtcs("P0301")
+        # Seed a stale assistant message as if the knowledge agent ran before us
+        state.setdefault("messages", []).append(
+            {"role": "assistant", "content": "I couldn't find this in the available manuals."}
+        )
+        messages_before = len(state["messages"])
+        await agent.execute(state)
+
+        messages = state.get("messages") or []
+        assert len(messages) > messages_before, "execute() must append at least one new message"
+        last = messages[-1]
+        assert last["role"] == "assistant"
+        assert "manual" not in last["content"].lower(), (
+            "last assistant message must not be the stale knowledge-agent text"
+        )
+        assert last["content"].strip(), "assistant message content must be non-empty"
+
+    @pytest.mark.asyncio
+    async def test_execute_escalate_writes_non_stale_assistant_message(
+        self, resolver: DtcResolver
+    ) -> None:
+        """Even on escalate path (conf < 0.65) the message must reflect the current turn."""
+        agent = DiagnosticAgent(
+            llm=_llm_returning_json({
+                "diagnoses": [{
+                    "cause": "Unknown failure",
+                    "confidence": 0.30,
+                    "evidence": [],
+                    "affected_part_uids": [],
+                    "severity": "info",
+                    "recommended_action": "Manual inspection",
+                }]
+            }),
+            tools={"dtc_resolver": resolver},
+        )
+        state = _state_with_dtcs("Z9999")
+        # Stale message from prior turn
+        state.setdefault("messages", []).append(
+            {"role": "assistant", "content": "Stale text from prior agent."}
+        )
+        await agent.execute(state)
+
+        last = (state.get("messages") or [])[-1]
+        assert last["role"] == "assistant"
+        assert "stale text" not in last["content"].lower()
+        assert last["content"].strip()
+
     @pytest.mark.asyncio
     async def test_obd_scanner_invoked_when_no_dtcs(self, resolver: DtcResolver) -> None:
         scanner = AsyncMock()
@@ -408,3 +473,47 @@ class TestHelpers:
 
     def test_extract_json_object_garbage_returns_none(self) -> None:
         assert _extract_json_object("not json at all") is None
+
+
+class TestParseDiagnosesTolerance:
+    def test_accepts_diagnosis_alias_and_camel_case_fields(self) -> None:
+        agent = DiagnosticAgent()
+        parsed = agent._parse_diagnoses(
+            json.dumps(
+                {
+                    "diagnosis": [
+                        {
+                            "summary": "Coil pack failure",
+                            "confidence": "0.74",
+                            "reasoning": ["P0301", "KG 0.66"],
+                            "affectedPartUids": ["PWR.ENG.IGN.CYLHEAD.COIL.CYL1"],
+                            "severity": "warning",
+                            "recommendedAction": "Replace coil pack",
+                        }
+                    ]
+                }
+            )
+        )
+        assert len(parsed) == 1
+        assert parsed[0]["summary"] == "Coil pack failure"
+        assert parsed[0]["confidence"] == pytest.approx(0.74, abs=1e-6)
+        assert parsed[0]["affected_part_uids"] == ["PWR.ENG.IGN.CYLHEAD.COIL.CYL1"]
+        assert parsed[0]["recommended_action"] == "Replace coil pack"
+
+    def test_accepts_single_top_level_diagnosis_object(self) -> None:
+        agent = DiagnosticAgent()
+        parsed = agent._parse_diagnoses(
+            json.dumps(
+                {
+                    "cause": "Spark plug fouled",
+                    "confidence": 0.81,
+                    "evidence": ["P0301"],
+                    "affected_part_uids": ["PWR.ENG.IGN.CYLHEAD.SPARKPLUG.CYL1"],
+                    "severity": "warning",
+                    "recommendation": "Replace spark plug",
+                }
+            )
+        )
+        assert len(parsed) == 1
+        assert parsed[0]["summary"] == "Spark plug fouled"
+        assert parsed[0]["recommended_action"] == "Replace spark plug"
