@@ -92,7 +92,15 @@ Return ONLY a JSON object with this exact shape:
       "evidence": ["citation 1", "citation 2"],
       "affected_part_uids": ["DOMAIN.SYSTEM..."],
       "severity": "info" | "warning" | "critical",
-      "recommended_action": "what the technician should do next"
+      "recommended_action": "what the technician should do next",
+      "alternatives": [
+        {{
+          "label": "Alternative cause label",
+          "partUid": "DOMAIN.SYSTEM...",
+          "confidence": 0.0,
+          "description": "brief description"
+        }}
+      ]
     }}
   ]
 }}
@@ -103,6 +111,8 @@ Rules:
 - Cite the DTC code and the KG weight in `evidence`.
 - Only use part_uids that appeared in the DTC resolver output.
 - For safety-critical systems (brakes, SRS, steering, fuel), be conservative.
+- Include 1-3 alternatives per diagnosis (other plausible root causes with lower confidence).
+- If only one root cause is plausible, omit the alternatives array or leave it empty.
 """
 
 
@@ -116,11 +126,14 @@ class DiagnosticAgent(AgentInterface):
         llm: Any | None = None,
         tools: dict[str, Any] | None = None,
         kg_weights: dict[str, dict[str, float]] | None = None,
+        age_client: Any | None = None,
     ) -> None:
         super().__init__(llm=llm, tools=tools)
-        # Stub Semantic graph: {dtc_code: {part_uid: weight}}.
-        # Replace with a real Apache AGE query in Phase 4.
+        # Fallback stub: {dtc_code: {part_uid: weight}}.
+        # Used when age_client=None so unit tests remain hermetic.
         self._kg_weights: dict[str, dict[str, float]] = kg_weights or {}
+        # Real AGE client (AsyncAGEClient). Any-typed to avoid circular imports.
+        self._age_client = age_client
 
     async def execute(self, state: DiagnosticState) -> DiagnosticState:
         start = time.time()
@@ -145,7 +158,7 @@ class DiagnosticAgent(AgentInterface):
         resolved = self._resolve_dtcs(dtc_codes, profile_id)
 
         # ── Step 3: KG CAUSED_BY weights ────────────────────────────
-        kg_evidence = self._kg_lookup(resolved)
+        kg_evidence = await self._kg_lookup(resolved)
 
         # ── Step 3.5: fetch manual excerpts per DTC ──────────────────
         manual_context = await self._fetch_manual_context(state, resolved)
@@ -290,15 +303,18 @@ class DiagnosticAgent(AgentInterface):
                 }
         return out
 
-    def _kg_lookup(
+    async def _kg_lookup(
         self, resolved: dict[str, dict[str, Any]]
     ) -> dict[str, list[tuple[str, float]]]:
-        """Stub Cypher: return CAUSED_BY edges sorted by weight DESC.
+        """Return CAUSED_BY edges (part_uid, weight) sorted by weight DESC.
 
-        Real implementation will query Apache AGE — see knowledge-graph
-        skill §"Why Apache AGE". For now we read from ``self._kg_weights``
-        so unit tests stay hermetic.
+        Dispatches to the real Apache AGE query when ``self._age_client`` is
+        set; otherwise falls back to the in-memory stub so unit tests remain
+        hermetic without a live database.
         """
+        if self._age_client is not None:
+            return await self._kg_lookup_age(resolved)
+        # Stub path — used by unit tests (age_client=None)
         out: dict[str, list[tuple[str, float]]] = {}
         for code, info in resolved.items():
             edges: list[tuple[str, float]] = []
@@ -309,6 +325,42 @@ class DiagnosticAgent(AgentInterface):
                     edges.append((part_uid, float(w)))
             edges.sort(key=lambda pair: pair[1], reverse=True)
             out[code] = edges
+        return out
+
+    async def _kg_lookup_age(
+        self, resolved: dict[str, dict[str, Any]]
+    ) -> dict[str, list[tuple[str, float]]]:
+        """Query autodiag_semantic for CAUSED_BY edges via Apache AGE Cypher.
+
+        Fetches all CAUSED_BY edges for the DTC code, then filters to the
+        part_uids already known from dtc_mesh_map.  Avoids AGE's list-param
+        ``IN $list`` which has known version-specific inconsistencies.
+        """
+        out: dict[str, list[tuple[str, float]]] = {}
+        for code, info in resolved.items():
+            part_uids: set[str] = set(info.get("part_uids") or [])
+            if not part_uids:
+                out[code] = []
+                continue
+            try:
+                rows = await self._age_client.execute_cypher(
+                    graph="autodiag_semantic",
+                    query="""
+                        MATCH (d:DTC {code: $code})-[r:CAUSED_BY]->(c:Component)
+                        RETURN c.part_uid AS part_uid, r.weight AS weight
+                        ORDER BY r.weight DESC
+                    """,
+                    params={"code": code},
+                    columns=["part_uid", "weight"],
+                )
+                out[code] = [
+                    (r["part_uid"], float(r["weight"]))
+                    for r in rows
+                    if r["part_uid"] in part_uids
+                ]
+            except Exception:
+                logger.warning("KG lookup failed for %s — returning empty edges", code)
+                out[code] = []
         return out
 
     def _resolve_retriever(self) -> Any | None:
@@ -448,6 +500,19 @@ class DiagnosticAgent(AgentInterface):
                 affected = item.get("affectedPartUids")
             if not isinstance(affected, list):
                 affected = []
+            raw_alts = item.get("alternatives")
+            if not isinstance(raw_alts, list):
+                raw_alts = []
+            alternatives = [
+                {
+                    "label": str(a.get("label") or a.get("cause") or "")[:200],
+                    "partUid": str(a.get("partUid") or a.get("part_uid") or ""),
+                    "confidence": _safe_confidence(a.get("confidence")),
+                    "description": str(a.get("description") or "")[:300],
+                }
+                for a in raw_alts
+                if isinstance(a, dict) and (a.get("label") or a.get("cause"))
+            ]
             clean.append(
                 {
                     "cause": cause,
@@ -462,7 +527,7 @@ class DiagnosticAgent(AgentInterface):
                         or item.get("recommendation")
                         or ""
                     ),
-                    "alternatives": [],
+                    "alternatives": alternatives,
                 }
             )
         return clean
@@ -600,14 +665,80 @@ class DiagnosticAgent(AgentInterface):
         if max_conf >= GATE_AUTO:
             return "auto", "troubleshoot"
         if max_conf >= GATE_HUMAN:
+            recent = list((state.get("diagnoses") or [])[-3:])
+            primary = recent[0] if recent else {}
+            primary_label = str(
+                primary.get("summary") or primary.get("cause") or "Primary diagnosis"
+            )[:200]
+            primary_parts = primary.get("affected_part_uids") or []
+            primary_part = (
+                str(primary.get("root_cause_part_uid") or "").strip()
+                or (str(primary_parts[0]).strip() if primary_parts else "")
+            )
+            alternatives: list[dict[str, Any]] = []
+            if primary_label:
+                alternatives.append(
+                    {
+                        "label": primary_label,
+                        "partUid": primary_part or None,
+                        "confidence": float(primary.get("confidence", 0.0) or 0.0),
+                        "description": str(primary.get("recommended_action") or "")[:300] or None,
+                    }
+                )
+
+            # Prefer model-provided alternatives from the primary diagnosis.
+            for alt in list(primary.get("alternatives") or [])[:2]:
+                if not isinstance(alt, dict):
+                    continue
+                label = str(alt.get("label") or alt.get("cause") or "").strip()[:200]
+                if not label:
+                    continue
+                alternatives.append(
+                    {
+                        "label": label,
+                        "partUid": str(alt.get("partUid") or alt.get("part_uid") or "").strip() or None,
+                        "confidence": float(alt.get("confidence", 0.0) or 0.0),
+                        "description": str(alt.get("description") or "")[:300] or None,
+                    }
+                )
+
+            # Fallback: use other high-ranking diagnoses as alternatives.
+            if len(alternatives) < 2:
+                for diag in recent[1:]:
+                    label = str(diag.get("summary") or diag.get("cause") or "").strip()[:200]
+                    if not label:
+                        continue
+                    parts = diag.get("affected_part_uids") or []
+                    part_uid = (
+                        str(diag.get("root_cause_part_uid") or "").strip()
+                        or (str(parts[0]).strip() if parts else "")
+                    )
+                    alternatives.append(
+                        {
+                            "label": label,
+                            "partUid": part_uid or None,
+                            "confidence": float(diag.get("confidence", 0.0) or 0.0),
+                            "description": str(diag.get("recommended_action") or "")[:300] or None,
+                        }
+                    )
+                    if len(alternatives) >= 3:
+                        break
+
             commands.append(
                 {
                     "method": "request_confirmation",
                     "params": {
+                        "request_id": f"confirm-{uuid.uuid4().hex[:10]}",
+                        "question": (
+                            f"Agent confidence is {round(max_conf * 100)}%. "
+                            "Choose the diagnosis to continue with."
+                        ),
+                        "alternatives": alternatives[:3],
+                        # Backward-compatible fields for older clients/loggers:
                         "max_confidence": round(max_conf, 4),
                         "diagnoses": [
                             {"id": d.get("id"), "cause": d.get("cause")}
-                            for d in (state.get("diagnoses") or [])[-3:]
+                            for d in recent
                         ],
                     },
                 }

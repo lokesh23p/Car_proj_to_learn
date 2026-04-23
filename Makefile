@@ -3,7 +3,7 @@
 
 .PHONY: help setup setup-backend setup-client purge-gpl dev dev-backend dev-client \
         test test-backend test-client lint lint-backend lint-client \
-        docker-up docker-down clean
+        docker-up docker-down init-kg clean
 
 PYTHON ?= python
 NPM    ?= npm
@@ -30,6 +30,7 @@ help:
 	@echo "  make lint         Run linters on backend and client"
 	@echo "  make docker-up    Start Ollama, Qdrant, Postgres+AGE, NATS"
 	@echo "  make docker-down  Stop docker services"
+	@echo "  make init-kg      Create AGE graphs, seed DTCs/Components, create indexes"
 
 # ── setup ────────────────────────────────────────────────────
 setup: setup-backend setup-client
@@ -86,6 +87,9 @@ docker-up:
 
 docker-down:
 	docker compose down
+
+init-kg:
+	$(VENV_PYTHON) -m backend.scripts.init_knowledge_graph
 
 # ── clean ────────────────────────────────────────────────────
 clean:

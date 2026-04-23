@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ChatMessage as ChatMessageType } from "@/store/sessionStore";
 import { sendBridge } from "@/hooks/useBridge";
 import { useSessionStore } from "@/store/sessionStore";
+import { CorrectionModal } from "./CorrectionModal";
 
 interface Props {
   message: ChatMessageType;
@@ -53,51 +54,129 @@ function CitationChip({ index, source }: { index: number; source: string }) {
 /** Thumbs up / down feedback buttons for assistant messages */
 function FeedbackButtons({ messageId, diagnosisId }: { messageId: string; diagnosisId?: string }) {
   const [voted, setVoted] = useState<"up" | "down" | null>(null);
-  const sessionId = useSessionStore((s) => s.sessionId);
+  const [showModal, setShowModal] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [weightUpdate, setWeightUpdate] = useState<string | null>(null);
 
-  const vote = (rating: number) => {
-    if (voted) return;
-    const newVote = rating === 5 ? "up" : "down";
-    setVoted(newVote);
-    sendBridge("feedback", {
-      diagnosis_id: diagnosisId ?? messageId,
-      rating,
-      session_id: sessionId,
-    }).catch(() => {/* fire-and-forget */});
+  const sessionId = useSessionStore((s) => s.sessionId);
+  const diagnosis = useSessionStore((s) =>
+    diagnosisId ? s.diagnoses.find((d) => d.id === diagnosisId) : undefined,
+  );
+
+  // Clear weight update message after 6 seconds
+  useEffect(() => {
+    if (!weightUpdate) return;
+    const t = setTimeout(() => setWeightUpdate(null), 6000);
+    return () => clearTimeout(t);
+  }, [weightUpdate]);
+
+  const voteUp = async () => {
+    if (voted || submitting) return;
+    setSubmitting(true);
+    try {
+      const resp = await sendBridge("feedback", {
+        diagnosis_id: diagnosisId ?? messageId,
+        rating: 5,
+        session_id: sessionId,
+      });
+      const wu = (resp.result as Record<string, unknown> | undefined)
+        ?.weight_update as Record<string, unknown> | undefined;
+      if (wu?.old_weight != null && wu?.new_weight != null) {
+        const partLabel = String(wu.part_uid ?? "").split(".").pop() ?? String(wu.part_uid ?? "");
+        setWeightUpdate(
+          `Confidence ${wu.dtc_code} → ${partLabel}: ${Number(wu.old_weight).toFixed(2)} → ${Number(wu.new_weight).toFixed(2)}`,
+        );
+      }
+    } catch {
+      // fire-and-forget on network error
+    }
+    setSubmitting(false);
+    setVoted("up");
+  };
+
+  const voteDown = () => {
+    if (voted || submitting) return;
+    // If we have a linked diagnosis with alternatives, open the correction modal.
+    // Otherwise fall back to a plain negative vote.
+    if (diagnosisId && diagnosis) {
+      setShowModal(true);
+    } else {
+      setVoted("down");
+      sendBridge("feedback", {
+        diagnosis_id: diagnosisId ?? messageId,
+        rating: 1,
+        session_id: sessionId,
+      }).catch(() => {});
+    }
   };
 
   return (
-    <div className="mt-1.5 flex items-center gap-1.5">
-      <button
-        onClick={() => vote(5)}
-        disabled={voted !== null}
-        title="Helpful"
-        className={`rounded p-1 text-sm transition-colors ${
-          voted === "up"
-            ? "bg-green-800/50 text-green-300"
-            : "text-neutral-500 hover:bg-neutral-800 hover:text-neutral-300 disabled:cursor-default disabled:opacity-40"
-        }`}
-      >
-        &#128077;
-      </button>
-      <button
-        onClick={() => vote(1)}
-        disabled={voted !== null}
-        title="Not helpful"
-        className={`rounded p-1 text-sm transition-colors ${
-          voted === "down"
-            ? "bg-red-900/50 text-red-300"
-            : "text-neutral-500 hover:bg-neutral-800 hover:text-neutral-300 disabled:cursor-default disabled:opacity-40"
-        }`}
-      >
-        &#128078;
-      </button>
-      {voted && (
-        <span className="text-[11px] text-neutral-500">
-          {voted === "up" ? "Thanks for the feedback!" : "We'll improve this."}
-        </span>
+    <>
+      <div className="mt-1.5 flex items-center gap-1.5">
+        <button
+          onClick={voteUp}
+          disabled={voted !== null || submitting}
+          title="Helpful"
+          className={`rounded p-1 text-sm transition-colors ${
+            voted === "up"
+              ? "bg-green-800/50 text-green-300"
+              : "text-neutral-500 hover:bg-neutral-800 hover:text-neutral-300 disabled:cursor-default disabled:opacity-40"
+          }`}
+        >
+          &#128077;
+        </button>
+        <button
+          onClick={voteDown}
+          disabled={voted !== null || submitting}
+          title="Not helpful"
+          className={`rounded p-1 text-sm transition-colors ${
+            voted === "down"
+              ? "bg-red-900/50 text-red-300"
+              : "text-neutral-500 hover:bg-neutral-800 hover:text-neutral-300 disabled:cursor-default disabled:opacity-40"
+          }`}
+        >
+          &#128078;
+        </button>
+
+        {/* Status text */}
+        {submitting && (
+          <span className="animate-pulse text-[11px] text-blue-400">Learning…</span>
+        )}
+        {!submitting && voted === "up" && !weightUpdate && (
+          <span className="text-[11px] text-neutral-500">Thanks for the feedback!</span>
+        )}
+        {!submitting && voted === "down" && (
+          <span className="text-[11px] text-neutral-500">We&apos;ll improve this.</span>
+        )}
+        {weightUpdate && (
+          <span className="text-[11px] text-green-400">{weightUpdate}</span>
+        )}
+      </div>
+
+      {/* Correction modal — rendered outside the button row */}
+      {showModal && diagnosis && (
+        <CorrectionModal
+          diagnosis={diagnosis}
+          onClose={() => {
+            setShowModal(false);
+            setVoted("down");
+          }}
+          onSubmit={(resp) => {
+            const wu = (resp as Record<string, unknown>).weight_update as
+              | Record<string, unknown>
+              | undefined;
+            if (wu?.correct_weight != null) {
+              const partLabel = String(wu.correct_part_uid ?? "")
+                .split(".")
+                .pop() ?? "";
+              setWeightUpdate(
+                `${wu.dtc_code} → ${partLabel} confidence: ${Number(wu.correct_weight).toFixed(2)}`,
+              );
+            }
+          }}
+        />
       )}
-    </div>
+    </>
   );
 }
 

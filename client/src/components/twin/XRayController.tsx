@@ -8,10 +8,14 @@ import { useSceneStore } from "@/store/sceneStore";
 import { createXRayMaterial } from "./XRayMaterial";
 
 interface XRaySwap {
-  /** What we replaced the original mesh material with. */
-  applied: THREE.Material;
-  /** The original material reference, to restore on toggle-off. */
-  original: THREE.Material | THREE.Material[];
+  // Optional: undefined when meshRef is an Object3D group with no material.
+  applied?: THREE.Material;
+  original?: THREE.Material | THREE.Material[];
+  childSwaps: Array<{
+    mesh: THREE.Mesh;
+    applied: THREE.Material;
+    original: THREE.Material | THREE.Material[];
+  }>;
 }
 
 const OPAQUE_INTERNAL_OPACITY = 0.85;
@@ -62,25 +66,52 @@ export function XRayController() {
         const zone = part.materialZone;
         if (zone !== "xray_body" && zone !== "opaque_internal") continue;
 
-        const mesh = part.meshRef as THREE.Mesh;
-        const baseMat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
-        if (!baseMat) continue;
+        const meshObj = part.meshRef as THREE.Mesh;
+        const isMesh = meshObj instanceof THREE.Mesh;
+        const baseMat = isMesh
+          ? (Array.isArray(meshObj.material) ? meshObj.material[0] : meshObj.material)
+          : null;
 
-        const applied =
-          zone === "xray_body"
-            ? createXRayMaterial()
-            : makeOpaqueInternalMaterial(baseMat);
+        // If the registered node has no material and no child meshes, skip.
+        if (!baseMat && !part.childMeshRefs?.length) continue;
 
-        swaps.set(uid, { applied, original: mesh.material });
-        mesh.material = applied;
+        let applied: THREE.Material | undefined;
+        let originalMat: THREE.Material | THREE.Material[] | undefined;
+        if (baseMat) {
+          applied =
+            zone === "xray_body"
+              ? createXRayMaterial()
+              : makeOpaqueInternalMaterial(baseMat);
+          originalMat = meshObj.material;
+          meshObj.material = applied;
+        }
+
+        const childSwaps: XRaySwap["childSwaps"] = [];
+        for (const child of part.childMeshRefs ?? []) {
+          const childBase = Array.isArray(child.material) ? child.material[0] : child.material;
+          if (!childBase) continue;
+          const childApplied =
+            zone === "xray_body"
+              ? createXRayMaterial()
+              : makeOpaqueInternalMaterial(childBase);
+          childSwaps.push({ mesh: child, applied: childApplied, original: child.material });
+          child.material = childApplied;
+        }
+        swaps.set(uid, { applied, original: originalMat, childSwaps });
       }
     } else {
       for (const [uid, swap] of swaps) {
-        const part = partRegistry.get(uid);
-        if (part) {
-          (part.meshRef as THREE.Mesh).material = swap.original;
+        if (swap.applied) {
+          const part = partRegistry.get(uid);
+          if (part && part.meshRef instanceof THREE.Mesh) {
+            (part.meshRef as THREE.Mesh).material = swap.original!;
+          }
+          swap.applied.dispose();
         }
-        swap.applied.dispose();
+        for (const cs of swap.childSwaps) {
+          cs.mesh.material = cs.original;
+          cs.applied.dispose();
+        }
       }
       swaps.clear();
     }
@@ -92,11 +123,17 @@ export function XRayController() {
     return () => {
       const reg = useSceneStore.getState().partRegistry;
       for (const [uid, swap] of swaps) {
-        const part = reg.get(uid);
-        if (part) {
-          (part.meshRef as THREE.Mesh).material = swap.original;
+        if (swap.applied) {
+          const part = reg.get(uid);
+          if (part && part.meshRef instanceof THREE.Mesh) {
+            (part.meshRef as THREE.Mesh).material = swap.original!;
+          }
+          swap.applied.dispose();
         }
-        swap.applied.dispose();
+        for (const cs of swap.childSwaps) {
+          cs.mesh.material = cs.original;
+          cs.applied.dispose();
+        }
       }
       swaps.clear();
     };

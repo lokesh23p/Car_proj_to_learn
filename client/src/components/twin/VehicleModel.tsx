@@ -28,12 +28,15 @@ function buildPartRegistry(root: THREE.Object3D): Map<string, PartEntry> {
   root.traverse((obj) => {
     const data = obj.userData as Record<string, unknown> | undefined;
     if (!data || typeof data.part_uid !== "string") return;
-    if (!(obj instanceof THREE.Mesh)) return;
+    // Register both THREE.Mesh and Object3D nodes with part_uid.
+    // In glTF, complex parts are often Object3D groups whose part_uid lives on
+    // the parent node; the renderable geometry is in child Meshes (childMeshRefs).
 
-    // Cache the source material clone so highlight swaps can restore it.
-    const sourceMaterial = Array.isArray(obj.material) ? obj.material[0] : obj.material;
-    if (sourceMaterial) {
-      obj.userData.__originalMaterial = sourceMaterial.clone();
+    if (obj instanceof THREE.Mesh) {
+      const sourceMaterial = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+      if (sourceMaterial) {
+        obj.userData.__originalMaterial = sourceMaterial.clone();
+      }
     }
     obj.userData.__originalPosition = obj.position.clone();
 
@@ -60,6 +63,20 @@ function buildPartRegistry(root: THREE.Object3D): Map<string, PartEntry> {
       meshRef: obj,
       originalPosition: [obj.position.x, obj.position.y, obj.position.z],
     };
+
+    const childMeshRefs: THREE.Mesh[] = [];
+    obj.traverse((child) => {
+      if (child === obj) return;
+      if (!(child instanceof THREE.Mesh)) return;
+      const cd = child.userData as Record<string, unknown> | undefined;
+      if (cd && typeof cd.part_uid === "string") return;
+
+      const childSrc = Array.isArray(child.material) ? child.material[0] : child.material;
+      if (childSrc) child.userData.__originalMaterial = childSrc.clone();
+      child.userData.__originalPosition = child.position.clone();
+      childMeshRefs.push(child);
+    });
+    entry.childMeshRefs = childMeshRefs.length > 0 ? childMeshRefs : undefined;
 
     registry.set(entry.partUid, entry);
   });

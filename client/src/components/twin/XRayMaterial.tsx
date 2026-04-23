@@ -57,8 +57,10 @@ export interface XRayMaterialOptions {
 }
 
 export const XRAY_DEFAULTS: Required<XRayMaterialOptions> = {
-  baseColor: "#0ea5e9", // light blue body wash
-  edgeColor: "#22d3ee", // bright cyan edge
+  baseColor: "#9ddaf7", // light blue body wash
+  // baseColor: "#0ea5e9", // light blue body wash
+  edgeColor: "#ffffff", // bright cyan edge
+  // edgeColor: "#22d3ee", // bright cyan edge
   fresnelPower: 2.5,
   baseOpacity: 0.08,
   edgeOpacity: 0.7,

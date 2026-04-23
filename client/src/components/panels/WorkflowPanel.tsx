@@ -83,28 +83,98 @@ function FeedbackModal({
   );
 }
 
-/** Success toast shown once workflow completes. */
-function CompletionToast({ onDismiss }: { onDismiss: () => void }) {
+/** Thumbs up/down row shown at workflow completion. */
+function RepairFeedbackRow({
+  diagnosisId,
+  onVoted,
+}: {
+  diagnosisId: string;
+  onVoted: () => void;
+}) {
+  const [voted, setVoted] = useState<"up" | "down" | null>(null);
+  const sessionId = useSessionStore((s) => s.sessionId);
+
+  const vote = (success: boolean) => {
+    if (voted) return;
+    const rating = success ? 5 : 2;
+    setVoted(success ? "up" : "down");
+    sendBridge("feedback", {
+      diagnosis_id: diagnosisId,
+      rating,
+      session_id: sessionId,
+    }).catch(() => {});
+    onVoted();
+  };
+
+  if (voted) {
+    return (
+      <p className="mt-2 text-center text-[11px] text-emerald-400/70">
+        {voted === "up" ? "Logged as success." : "Logged. We'll review this diagnosis."}
+      </p>
+    );
+  }
+
+  return (
+    <div className="mt-3 flex flex-col items-center gap-2 border-t border-emerald-800/40 pt-3">
+      <p className="text-xs text-emerald-300">Was this repair successful?</p>
+      <div className="flex gap-3">
+        <button
+          onClick={() => vote(true)}
+          className="rounded-lg bg-emerald-700/50 px-3 py-1.5 text-xs font-medium text-emerald-200 transition-colors hover:bg-emerald-600/60"
+        >
+          Yes ✓
+        </button>
+        <button
+          onClick={() => vote(false)}
+          className="rounded-lg border border-neutral-600 px-3 py-1.5 text-xs text-neutral-400 transition-colors hover:bg-neutral-800"
+        >
+          No ✗
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Success toast shown once workflow completes. Auto-dismisses after feedback or timeout. */
+function CompletionToast({
+  onDismiss,
+  diagnosisId,
+}: {
+  onDismiss: () => void;
+  diagnosisId?: string;
+}) {
+  const [feedbackSent, setFeedbackSent] = useState(false);
+
+  // Auto-dismiss: wait 8s if no feedback yet, 3s after feedback sent
   useEffect(() => {
-    const t = setTimeout(onDismiss, 4000);
+    const delay = feedbackSent ? 3000 : 8000;
+    const t = setTimeout(onDismiss, delay);
     return () => clearTimeout(t);
-  }, [onDismiss]);
+  }, [onDismiss, feedbackSent]);
 
   return (
     <div className="pointer-events-auto fixed bottom-4 left-1/2 z-50 -translate-x-1/2">
-      <div className="flex items-center gap-3 rounded-xl border border-emerald-700/50 bg-emerald-950/90 px-5 py-3 shadow-2xl backdrop-blur-sm">
-        <svg className="h-5 w-5 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-          <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-        </svg>
-        <div>
-          <p className="text-sm font-semibold text-emerald-300">Repair complete!</p>
-          <p className="text-[11px] text-emerald-400/70">All steps finished. 3D view restored.</p>
-        </div>
-        <button onClick={onDismiss} className="ml-2 text-emerald-600 hover:text-emerald-400">
-          <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+      <div className="flex flex-col rounded-xl border border-emerald-700/50 bg-emerald-950/90 px-5 py-3 shadow-2xl backdrop-blur-sm">
+        <div className="flex items-center gap-3">
+          <svg className="h-5 w-5 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
           </svg>
-        </button>
+          <div>
+            <p className="text-sm font-semibold text-emerald-300">Repair complete!</p>
+            <p className="text-[11px] text-emerald-400/70">All steps finished. 3D view restored.</p>
+          </div>
+          <button onClick={onDismiss} className="ml-2 text-emerald-600 hover:text-emerald-400">
+            <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+        {diagnosisId && !feedbackSent && (
+          <RepairFeedbackRow
+            diagnosisId={diagnosisId}
+            onVoted={() => setFeedbackSent(true)}
+          />
+        )}
       </div>
     </div>
   );
@@ -118,6 +188,7 @@ export function WorkflowPanel() {
   const isActive      = useSessionStore((s) => s.isWorkflowActive);
   const sequenceId    = useSessionStore((s) => s.workflowSequenceId);
   const sessionId     = useSessionStore((s) => s.sessionId);
+  const primaryDiagnosisId = useSessionStore((s) => s.diagnoses[0]?.id);
   const advanceStep   = useSessionStore((s) => s.advanceStep);
   const retreatStep   = useSessionStore((s) => s.retreatStep);
   const updateOutcome = useSessionStore((s) => s.updateStepOutcome);
@@ -139,7 +210,9 @@ export function WorkflowPanel() {
 
   // ── 3D orchestration when step changes ──────────────────────
   useEffect(() => {
-    if (!isActive || !currentStep) return;
+    // While completion toast is visible we intentionally keep the model reset
+    // (non-exploded, no highlights) instead of re-applying last-step visuals.
+    if (!isActive || !currentStep || showCompletion) return;
 
     // Drive explode view up to current step.
     setExplodedStep(activeStep, sequenceId ?? undefined);
@@ -150,22 +223,25 @@ export function WorkflowPanel() {
       focusPart(currentStep.part_uids[0]);
     }
   }, [
-    isActive, activeStep, currentStep, sequenceId,
+    isActive, activeStep, currentStep, sequenceId, showCompletion,
     setExplodedStep, highlightParts, focusPart,
   ]);
 
   // ── cleanup when panel closes ────────────────────────────────
-  const handleComplete = useCallback(() => {
+  const cleanupScene = useCallback(() => {
     resetExplode();
     clearHighlights();
-    setShowCompletion(true);
   }, [resetExplode, clearHighlights]);
 
+  const handleComplete = useCallback(() => {
+    cleanupScene();
+    setShowCompletion(true);
+  }, [cleanupScene]);
+
   const handleDismiss = useCallback(() => {
-    resetExplode();
-    clearHighlights();
+    cleanupScene();
     clearWorkflow();
-  }, [resetExplode, clearHighlights, clearWorkflow]);
+  }, [cleanupScene, clearWorkflow]);
 
   // ── step controls ────────────────────────────────────────────
 
@@ -246,7 +322,9 @@ export function WorkflowPanel() {
   if (showCompletion) {
     return (
       <CompletionToast
+        diagnosisId={primaryDiagnosisId}
         onDismiss={() => {
+          cleanupScene();
           setShowCompletion(false);
           clearWorkflow();
         }}

@@ -43,6 +43,7 @@ def build_mcp_tool_registry(
     Included entries:
     - ``rag_retriever``    (:class:`~backend.agents.tools.rag_retriever.RagRetriever`)
     - ``dtc_resolver``     (:class:`~backend.agents.tools.dtc_resolver.DtcResolver`)
+    - ``obd_scanner``      (:class:`~backend.agents.tools.obd_scanner.ObdScanner`)
     - ``repair_planner``   (:class:`~backend.agents.tools.repair_planner.RepairPlanner`)
     - ``manuals_server``   (``backend.mcp_servers.manuals_server`` module, for agents
       that call MCP tool functions directly)
@@ -66,6 +67,7 @@ def build_mcp_tool_registry(
 
     # Import tool classes
     from backend.agents.tools.dtc_resolver import DtcResolver
+    from backend.agents.tools.obd_scanner import ObdScanner
     from backend.agents.tools.rag_retriever import RagRetriever
     from backend.agents.tools.repair_planner import RepairPlanner
 
@@ -93,6 +95,7 @@ def build_mcp_tool_registry(
     registry: dict[str, Any] = {
         "rag_retriever": retriever,
         "dtc_resolver": DtcResolver(),
+        "obd_scanner": ObdScanner(),
         "repair_planner": RepairPlanner(),
         "manuals_server": manuals_server,
         "parts_server": parts_server,

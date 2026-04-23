@@ -1,0 +1,89 @@
+﻿{
+  "version": 1,
+  "dtcs": [
+    {
+      "code": "P0101",
+      "description": "Mass Air Flow Sensor Range/Performance",
+      "severity": "medium",
+      "default_status": "stored",
+      "tags": ["air", "maf", "intake"]
+    },
+    {
+      "code": "P0230",
+      "description": "Fuel Pump Primary Circuit Malfunction",
+      "severity": "high",
+      "default_status": "stored",
+      "tags": ["fuel", "pump", "circuit"]
+    },
+    {
+      "code": "P0520",
+      "description": "Engine Oil Pressure Sensor/Switch Circuit Malfunction",
+      "severity": "high",
+      "default_status": "stored",
+      "tags": ["oil", "pressure", "sensor"]
+    },
+    {
+      "code": "P0171",
+      "description": "System Too Lean (Bank 1)",
+      "severity": "medium",
+      "default_status": "pending",
+      "tags": ["fuel_trim", "lean"]
+    },
+    {
+      "code": "P0300",
+      "description": "Random/Multiple Cylinder Misfire Detected",
+      "severity": "high",
+      "default_status": "pending",
+      "tags": ["misfire", "ignition"]
+    },
+    {
+      "code": "P0301",
+      "description": "Cylinder 1 Misfire Detected",
+      "severity": "high",
+      "default_status": "pending",
+      "tags": ["misfire", "ignition", "cylinder"]
+    },
+    {
+      "code": "P0133",
+      "description": "O2 Sensor Circuit Slow Response (Bank 1 Sensor 1)",
+      "severity": "medium",
+      "default_status": "pending",
+      "tags": ["o2", "sensor", "emissions"]
+    },
+    {
+      "code": "P0128",
+      "description": "Coolant Thermostat (Coolant Temperature Below Regulating Temperature)",
+      "severity": "low",
+      "default_status": "pending",
+      "tags": ["coolant", "thermostat"]
+    },
+    {
+      "code": "P0117",
+      "description": "Engine Coolant Temperature Circuit Low Input",
+      "severity": "medium",
+      "default_status": "pending",
+      "tags": ["coolant", "sensor", "ect"]
+    },
+    {
+      "code": "P0442",
+      "description": "Evaporative Emission Control System Leak Detected (small leak)",
+      "severity": "low",
+      "default_status": "pending",
+      "tags": ["evap", "emissions"]
+    },
+    {
+      "code": "P0420",
+      "description": "Catalyst System Efficiency Below Threshold (Bank 1)",
+      "severity": "medium",
+      "default_status": "pending",
+      "tags": ["catalyst", "emissions"]
+    },
+    {
+      "code": "P0562",
+      "description": "System Voltage Low",
+      "severity": "medium",
+      "default_status": "pending",
+      "tags": ["battery", "voltage", "charging"]
+    }
+  ]
+}

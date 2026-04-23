@@ -60,11 +60,45 @@ def test_read_vin_logs_mode_09_command(sim: ELM327Simulator) -> None:
 
 
 def test_read_dtcs_returns_three_powertrain_codes(sim: ELM327Simulator) -> None:
-    assert sim.read_dtcs() == ["P0301", "P0303", "P0171"]
+    assert sim.read_dtcs() == ["P0101", "P0230", "P0520"]
 
 
 def test_read_pending_dtcs_returns_one_code(sim: ELM327Simulator) -> None:
-    assert sim.read_pending_dtcs() == ["P0303"]
+    assert sim.read_pending_dtcs() == ["P0230"]
+
+
+def test_replace_active_dtcs_updates_mode03_mode07_output(sim: ELM327Simulator) -> None:
+    sim.replace_active_dtcs(["P0171", "P0300"], ["P0301"])
+    assert sim.read_dtcs() == ["P0171", "P0300"]
+    assert sim.read_pending_dtcs() == ["P0301"]
+
+
+def test_replace_active_dtcs_rejects_unknown_code(sim: ELM327Simulator) -> None:
+    with pytest.raises(ValueError, match="not present in simulator catalog"):
+        sim.replace_active_dtcs(["P0401"], [])
+
+
+def test_toggle_dtc_supports_on_off_for_each_status(sim: ELM327Simulator) -> None:
+    sim.replace_active_dtcs([], [])
+    sim.toggle_dtc("P0171", "stored", True)
+    sim.toggle_dtc("P0300", "pending", True)
+    assert sim.read_dtcs() == ["P0171"]
+    assert sim.read_pending_dtcs() == ["P0300"]
+
+    sim.toggle_dtc("P0171", "stored", False)
+    sim.toggle_dtc("P0300", "pending", False)
+    assert sim.read_dtcs() == []
+    assert sim.read_pending_dtcs() == []
+
+
+def test_catalog_with_active_flags_contains_default_codes(sim: ELM327Simulator) -> None:
+    catalog = sim.get_dtc_catalog_with_active()
+    p0101 = next((row for row in catalog if row["code"] == "P0101"), None)
+    p0230 = next((row for row in catalog if row["code"] == "P0230"), None)
+    assert p0101 is not None
+    assert p0230 is not None
+    assert p0101["active_statuses"] == ["stored"]
+    assert p0230["active_statuses"] == ["stored", "pending"]
 
 
 def test_read_dtcs_handles_no_data(
@@ -76,9 +110,9 @@ def test_read_dtcs_handles_no_data(
 
 
 def test_decode_dtc_powertrain() -> None:
-    assert ELM327Client._decode_dtc(0x03, 0x01) == "P0301"
-    assert ELM327Client._decode_dtc(0x03, 0x03) == "P0303"
-    assert ELM327Client._decode_dtc(0x01, 0x71) == "P0171"
+    assert ELM327Client._decode_dtc(0x01, 0x01) == "P0101"
+    assert ELM327Client._decode_dtc(0x02, 0x30) == "P0230"
+    assert ELM327Client._decode_dtc(0x05, 0x20) == "P0520"
 
 
 def test_decode_dtc_chassis() -> None:

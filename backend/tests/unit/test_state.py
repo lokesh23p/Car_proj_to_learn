@@ -123,7 +123,19 @@ class TestStateMutation:
         assert s["audit_log"] == []           # unaffected
         assert s["next_agent"] == "supervisor"
 
-    @pytest.mark.parametrize("agent", ["supervisor", "diagnostic", "troubleshoot", "sensor", "knowledge", "END"])
+    @pytest.mark.parametrize(
+        "agent",
+        [
+            "supervisor",
+            "scan",
+            "diagnostic",
+            "troubleshoot",
+            "sensor",
+            "knowledge",
+            "waiting_human",
+            "END",
+        ],
+    )
     def test_next_agent_accepts_all_valid_values(self, agent: str) -> None:
         s = empty_state("s")
         s["next_agent"] = agent  # type: ignore[typeddict-item]

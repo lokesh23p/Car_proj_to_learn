@@ -1,4 +1,4 @@
-"""LangGraph StateGraph that wires the five AutoDiag agents together.
+"""LangGraph StateGraph that wires the six AutoDiag agents together.
 
 Topology (per ``.claude/skills/langgraph-agents/SKILL.md``)::
 
@@ -42,6 +42,7 @@ from langgraph.graph import END, StateGraph
 
 from backend.agents.diagnostic_agent import DiagnosticAgent
 from backend.agents.knowledge_agent import KnowledgeAgent
+from backend.agents.scan_agent import ScanAgent
 from backend.agents.sensor_agent import SensorAgent
 from backend.agents.supervisor_agent import SupervisorAgent
 from backend.agents.troubleshoot_agent import TroubleshootAgent
@@ -52,7 +53,13 @@ logger = logging.getLogger("autodiag.engine")
 
 
 RECURSION_LIMIT = 10
-SPECIALISTS: tuple[str, ...] = ("diagnostic", "troubleshoot", "sensor", "knowledge")
+SPECIALISTS: tuple[str, ...] = (
+    "scan",
+    "diagnostic",
+    "troubleshoot",
+    "sensor",
+    "knowledge",
+)
 NODE_NAMES: tuple[str, ...] = ("supervisor", *SPECIALISTS)
 
 # Non-literal next_agent values emitted by specialists that should all map
@@ -81,8 +88,7 @@ def route_from_state(state: DiagnosticState) -> str:
         return END
     if nxt_lower in NODE_NAMES:
         return nxt_lower
-    # Anything unexpected (e.g. "scan" — not yet implemented as a node)
-    # collapses to supervisor so the graph keeps classifying.
+    # Anything unexpected collapses to supervisor so the graph keeps classifying.
     return "supervisor"
 
 
@@ -95,7 +101,7 @@ def build_diagnostic_engine(
     agents: dict[str, AgentInterface] | None = None,
     kg_weights: dict[str, dict[str, float]] | None = None,
 ) -> Any:
-    """Build and compile the 5-agent diagnostic StateGraph.
+    """Build and compile the 6-agent diagnostic StateGraph.
 
     Args:
         llm_router: The shared LLMRouter passed to every agent that needs an
@@ -167,9 +173,10 @@ def _default_agents(
     tools: dict[str, Any],
     kg_weights: dict[str, dict[str, float]] | None,
 ) -> dict[str, AgentInterface]:
-    """Instantiate the five agents with shared LLM + tool registry."""
+    """Instantiate the six agents with shared LLM + tool registry."""
     return {
         "supervisor": SupervisorAgent(llm=llm_router, tools=tools),
+        "scan": ScanAgent(llm=None, tools=tools),
         "diagnostic": DiagnosticAgent(
             llm=llm_router, tools=tools, kg_weights=kg_weights
         ),

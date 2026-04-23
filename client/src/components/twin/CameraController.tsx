@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import { useThree } from "@react-three/fiber";
 import { CameraControls } from "@react-three/drei";
-import { Box3, PerspectiveCamera, Vector3 } from "three";
+import { Box3, Vector3 } from "three";
 
 import { useSceneStore } from "@/store/sceneStore";
 
@@ -11,22 +11,26 @@ import { useSceneStore } from "@/store/sceneStore";
 export const INITIAL_CAMERA_POS: readonly [number, number, number] = [5, 3.5, 6];
 export const INITIAL_LOOK_AT: readonly [number, number, number] = [0, 0.5, 0];
 
-/** Padding factor when fitting a part to the viewport. 2.5 ≈ generous breathing room. */
-const FIT_PADDING = 2.5;
+const _initCam  = new Vector3(...INITIAL_CAMERA_POS);
+const _initLook = new Vector3(...INITIAL_LOOK_AT);
+/** Unit vector from look-at toward camera — preserved when shifting focus target. */
+const DEFAULT_DIRECTION = _initCam.clone().sub(_initLook).normalize();
+/** Distance kept between camera and the orbit target in focus mode. */
+const DEFAULT_DISTANCE  = _initCam.distanceTo(_initLook);
 
 /**
  * CameraController — owns the @react-three/drei CameraControls instance.
  *
  * - Default behaviour: orbit / pan / dolly via mouse, smooth interpolation.
- * - Subscribes to `sceneStore.focusTarget`: on change, fits the camera to
- *   the target mesh's bounding box from a 3/4 view angle.
+ * - Subscribes to `sceneStore.focusTarget`: on change, shifts the orbit
+ *   target to the part's center while keeping the default viewing distance.
+ *   Dragging then orbits the camera around that part, not the world origin.
  * - Subscribes to `sceneStore.cameraResetNonce`: on bump, returns to the
- *   initial overview pose.
+ *   initial overview pose and clears focus state.
  * - Listens for `dblclick` on the canvas DOM element as a manual reset gesture.
  */
 export function CameraController() {
   const controlsRef = useRef<CameraControls>(null);
-  const camera = useThree((s) => s.camera);
   const gl = useThree((s) => s.gl);
 
   const focusTarget = useSceneStore((s) => s.focusTarget);
@@ -44,27 +48,15 @@ export function CameraController() {
       return;
     }
 
-    const box = new Box3().setFromObject(part.meshRef);
-    const size = box.getSize(new Vector3());
-    const center = box.getCenter(new Vector3());
-    const maxDim = Math.max(size.x, size.y, size.z) || 0.1;
-
-    // distance = (maxDim / (2·tan(fov/2))) × padding ÷ zoomLevel
-    const persp = camera as PerspectiveCamera;
-    const fovRad = ((persp.fov ?? 50) * Math.PI) / 180;
-    const zoom = focusTarget.zoomLevel || 1.0;
-    const distance = (maxDim / (2 * Math.tan(fovRad / 2))) * FIT_PADDING / zoom;
-
-    // 3/4 view offset: equal x/z, lower y so the camera looks slightly down.
-    const offset = new Vector3(distance, distance * 0.7, distance);
-    const camPos = center.clone().add(offset);
+    const center = new Box3().setFromObject(part.meshRef).getCenter(new Vector3());
+    const camPos  = center.clone().addScaledVector(DEFAULT_DIRECTION, DEFAULT_DISTANCE);
 
     controls.setLookAt(
       camPos.x, camPos.y, camPos.z,
       center.x, center.y, center.z,
       focusTarget.animate ?? true,
     );
-  }, [focusTarget, camera]);
+  }, [focusTarget]);
 
   // ── reset watcher ────────────────────────────────────────────────
   useEffect(() => {

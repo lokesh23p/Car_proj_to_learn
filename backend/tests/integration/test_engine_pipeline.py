@@ -31,6 +31,8 @@ import pytest
 from backend.adapters.llm_router import LLMResponse
 from backend.agents.diagnostic_agent import DiagnosticAgent
 from backend.agents.knowledge_agent import KnowledgeAgent
+from backend.agents.scan_agent import ScanAgent
+from backend.agents.tools.obd_scanner import ObdScanner
 from backend.agents.sensor_agent import SensorAgent
 from backend.agents.supervisor_agent import SupervisorAgent
 from backend.agents.tools.dtc_resolver import DtcResolver
@@ -81,6 +83,7 @@ def _llm_seq(texts: list[str]) -> Any:
 def _real_tools() -> dict[str, Any]:
     return {
         "dtc_resolver": DtcResolver(),
+        "obd_scanner": ObdScanner(),
         "rag_retriever": RagRetriever(fixtures_path=_default_fixtures_path()),
         "repair_planner": RepairPlanner(assets_root=_default_assets_root()),
     }
@@ -165,6 +168,7 @@ def _build_engine_with_agents(
     tools = _real_tools()
     agents = {
         "supervisor": SupervisorAgent(llm=supervisor_llm, tools=tools),
+        "scan": ScanAgent(llm=None, tools=tools),
         "diagnostic": DiagnosticAgent(
             llm=diagnostic_llm or _llm_json({"diagnoses": []}),
             tools=tools,
@@ -294,10 +298,45 @@ class TestScanPipeline:
         assert ai["diagnoses"]
         assert len(ai["repair_steps"]) == 4
         assert ai["next_agent"] == "END"
+        audit_agents = {a["agent"] for a in session["diagnostic_state"]["audit_log"]}
+        assert "scan" in audit_agents
 
         # Commands were drained into the response
         methods = [c["method"] for c in result["commands"]]
         assert "highlight_parts" in methods
+
+    @pytest.mark.asyncio
+    async def test_user_message_scan_intent_routes_through_scan_node(self) -> None:
+        engine = _build_engine_with_agents(
+            supervisor_llm=_llm("scan"),
+            diagnostic_llm=_llm_json(_P0301_DIAG),
+            troubleshoot_llm=_llm_json(_P0301_REPAIR),
+            kg_weights={"P0301": {"PWR.ENG.IGN.CYLHEAD.SPARKPLUG.CYL1": 0.80}},
+        )
+        set_engine(engine)
+        set_vin_reader(lambda: "GNDEV0000A0000001")
+        set_dtc_reader(
+            lambda: [
+                {
+                    "code": "P0301",
+                    "description": "Cyl 1 Misfire",
+                    "severity": "warning",
+                }
+            ]
+        )
+        set_pid_reader(lambda: [{"pid": "0C", "name": "rpm", "value": 780.0}])
+
+        bus = EventBus()
+        result = await handle_user_message(
+            {"session_id": "sess-chat-scan", "text": "scan my car"}, bus
+        )
+
+        assert result["status"] == "ok"
+        assert result["engine_error"] is None
+        assert result["ai_response"]["diagnoses"]
+        state = bridge_mod.get_session("sess-chat-scan")["diagnostic_state"]
+        agents_seen = {entry["agent"] for entry in state.get("audit_log") or []}
+        assert "scan" in agents_seen
 
 
 # ── 2. Knowledge query with RAG citations ───────────────────────────
@@ -486,6 +525,7 @@ class TestNoLLMConfiguredFallback:
         engine = build_diagnostic_engine(
             agents={
                 "supervisor": SupervisorAgent(llm=None, tools=tools),
+                "scan": ScanAgent(llm=None, tools=tools),
                 "diagnostic": DiagnosticAgent(llm=None, tools=tools),
                 "troubleshoot": TroubleshootAgent(llm=None, tools=tools),
                 "sensor": SensorAgent(llm=None, tools=tools),
@@ -524,6 +564,7 @@ class TestNoLLMConfiguredFallback:
         engine = build_diagnostic_engine(
             agents={
                 "supervisor": SupervisorAgent(llm=None, tools=tools),
+                "scan": ScanAgent(llm=None, tools=tools),
                 "diagnostic": DiagnosticAgent(llm=None, tools=tools),
                 "troubleshoot": TroubleshootAgent(llm=None, tools=tools),
                 "sensor": SensorAgent(llm=None, tools=tools),

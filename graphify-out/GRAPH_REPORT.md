@@ -1,109 +1,124 @@
-# Graph Report - .  (2026-04-21)
+# Graph Report - E:\Technod8\Agentic Vehicle Diagnostic System\avds-platform  (2026-04-23)
 
 ## Corpus Check
-- 105 files · ~72,595 words
+- 119 files · ~251,365 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 1472 nodes · 3652 edges · 70 communities detected
-- Extraction: 51% EXTRACTED · 49% INFERRED · 0% AMBIGUOUS · INFERRED: 1786 edges (avg confidence: 0.63)
+- 1819 nodes · 4686 edges · 85 communities detected
+- Extraction: 48% EXTRACTED · 52% INFERRED · 0% AMBIGUOUS · INFERRED: 2437 edges (avg confidence: 0.63)
 - Token cost: 0 input · 0 output
 
 ## Community Hubs (Navigation)
-- [[_COMMUNITY_RAG Ingestion Pipeline|RAG Ingestion Pipeline]]
-- [[_COMMUNITY_Agent Framework & LangGraph Engine|Agent Framework & LangGraph Engine]]
-- [[_COMMUNITY_Diagnostic Agent & DTC Analysis|Diagnostic Agent & DTC Analysis]]
-- [[_COMMUNITY_MCP Servers & Repair Tools|MCP Servers & Repair Tools]]
-- [[_COMMUNITY_LLM Router & Cloud Adapters|LLM Router & Cloud Adapters]]
-- [[_COMMUNITY_Sensor Agent & WebSocket Bridge|Sensor Agent & WebSocket Bridge]]
-- [[_COMMUNITY_OBD-II ELM327 Connector|OBD-II ELM327 Connector]]
-- [[_COMMUNITY_Supervisor & Multi-Agent Routing|Supervisor & Multi-Agent Routing]]
-- [[_COMMUNITY_Blender 3D Vehicle Parts|Blender 3D Vehicle Parts]]
-- [[_COMMUNITY_Core Interfaces & ABCs|Core Interfaces & ABCs]]
-- [[_COMMUNITY_Platform Architecture Docs|Platform Architecture Docs]]
-- [[_COMMUNITY_DiagnosticState TypedDict|DiagnosticState TypedDict]]
-- [[_COMMUNITY_Vehicle Service & Profiles|Vehicle Service & Profiles]]
-- [[_COMMUNITY_Plugin Registry & DI|Plugin Registry & DI]]
-- [[_COMMUNITY_Manuals MCP Server Tests|Manuals MCP Server Tests]]
-- [[_COMMUNITY_Bridge WebSocket Tests|Bridge WebSocket Tests]]
-- [[_COMMUNITY_Frontend Chat & Bridge Provider|Frontend Chat & Bridge Provider]]
-- [[_COMMUNITY_Blender Asset Pipeline Scripts|Blender Asset Pipeline Scripts]]
-- [[_COMMUNITY_OBD Server Integration Tests|OBD Server Integration Tests]]
-- [[_COMMUNITY_Workflow Panel UI|Workflow Panel UI]]
-- [[_COMMUNITY_3D Scene & Command Consumer|3D Scene & Command Consumer]]
-- [[_COMMUNITY_Part Highlighter Component|Part Highlighter Component]]
-- [[_COMMUNITY_Vehicle Model & Part Registry|Vehicle Model & Part Registry]]
-- [[_COMMUNITY_App Entry & Home Page|App Entry & Home Page]]
-- [[_COMMUNITY_DTC Panel Component|DTC Panel Component]]
-- [[_COMMUNITY_Gauge Sensor Component|Gauge Sensor Component]]
-- [[_COMMUNITY_X-Ray Controller|X-Ray Controller]]
-- [[_COMMUNITY_X-Ray Material Shader|X-Ray Material Shader]]
-- [[_COMMUNITY_Root Layout|Root Layout]]
-- [[_COMMUNITY_Chat Panel|Chat Panel]]
-- [[_COMMUNITY_Camera Controller|Camera Controller]]
-- [[_COMMUNITY_Exploded View Component|Exploded View Component]]
-- [[_COMMUNITY_X-Ray Toggle|X-Ray Toggle]]
-- [[_COMMUNITY_Session Store|Session Store]]
-- [[_COMMUNITY_Telemetry Store|Telemetry Store]]
-- [[_COMMUNITY_Vehicle Manifest & Profile Config|Vehicle Manifest & Profile Config]]
-- [[_COMMUNITY_Backend Init|Backend Init]]
-- [[_COMMUNITY_Adapter Module Init|Adapter Module Init]]
-- [[_COMMUNITY_Agents Module Init|Agents Module Init]]
-- [[_COMMUNITY_Agent Skills Init|Agent Skills Init]]
-- [[_COMMUNITY_Core Module Init|Core Module Init]]
-- [[_COMMUNITY_Memory Interface Rationale A|Memory Interface Rationale A]]
-- [[_COMMUNITY_Memory Interface Rationale B|Memory Interface Rationale B]]
-- [[_COMMUNITY_Memory Interface Rationale C|Memory Interface Rationale C]]
-- [[_COMMUNITY_Tool Interface Rationale|Tool Interface Rationale]]
-- [[_COMMUNITY_Vehicle Interface Rationale A|Vehicle Interface Rationale A]]
-- [[_COMMUNITY_Vehicle Interface Rationale B|Vehicle Interface Rationale B]]
-- [[_COMMUNITY_Vehicle Interface Rationale C|Vehicle Interface Rationale C]]
-- [[_COMMUNITY_Vehicle Interface Rationale D|Vehicle Interface Rationale D]]
-- [[_COMMUNITY_Vehicle Interface Rationale E|Vehicle Interface Rationale E]]
-- [[_COMMUNITY_Core Interfaces Init|Core Interfaces Init]]
-- [[_COMMUNITY_Knowledge Graph Init|Knowledge Graph Init]]
-- [[_COMMUNITY_Services Init|Services Init]]
-- [[_COMMUNITY_ELM327 Rationale A|ELM327 Rationale A]]
-- [[_COMMUNITY_ELM327 Rationale B|ELM327 Rationale B]]
-- [[_COMMUNITY_Connector Module Init|Connector Module Init]]
-- [[_COMMUNITY_Chunker Rationale|Chunker Rationale]]
-- [[_COMMUNITY_Embedder Rationale A|Embedder Rationale A]]
-- [[_COMMUNITY_Embedder Rationale B|Embedder Rationale B]]
-- [[_COMMUNITY_Tests Init|Tests Init]]
-- [[_COMMUNITY_E2E Tests Init|E2E Tests Init]]
-- [[_COMMUNITY_Integration Tests Init|Integration Tests Init]]
-- [[_COMMUNITY_Unit Tests Init|Unit Tests Init]]
-- [[_COMMUNITY_Next.js Type Declarations|Next.js Type Declarations]]
-- [[_COMMUNITY_Next.js Config|Next.js Config]]
-- [[_COMMUNITY_PostCSS Config|PostCSS Config]]
-- [[_COMMUNITY_Tailwind Config|Tailwind Config]]
-- [[_COMMUNITY_Sensor Dashboard Component|Sensor Dashboard Component]]
-- [[_COMMUNITY_Part Tooltip Component|Part Tooltip Component]]
-- [[_COMMUNITY_Scene Store|Scene Store]]
+- [[_COMMUNITY_Community 0|Community 0]]
+- [[_COMMUNITY_Community 1|Community 1]]
+- [[_COMMUNITY_Community 2|Community 2]]
+- [[_COMMUNITY_Community 3|Community 3]]
+- [[_COMMUNITY_Community 4|Community 4]]
+- [[_COMMUNITY_Community 5|Community 5]]
+- [[_COMMUNITY_Community 6|Community 6]]
+- [[_COMMUNITY_Community 7|Community 7]]
+- [[_COMMUNITY_Community 8|Community 8]]
+- [[_COMMUNITY_Community 9|Community 9]]
+- [[_COMMUNITY_Community 10|Community 10]]
+- [[_COMMUNITY_Community 11|Community 11]]
+- [[_COMMUNITY_Community 12|Community 12]]
+- [[_COMMUNITY_Community 13|Community 13]]
+- [[_COMMUNITY_Community 14|Community 14]]
+- [[_COMMUNITY_Community 15|Community 15]]
+- [[_COMMUNITY_Community 16|Community 16]]
+- [[_COMMUNITY_Community 17|Community 17]]
+- [[_COMMUNITY_Community 18|Community 18]]
+- [[_COMMUNITY_Community 19|Community 19]]
+- [[_COMMUNITY_Community 20|Community 20]]
+- [[_COMMUNITY_Community 21|Community 21]]
+- [[_COMMUNITY_Community 22|Community 22]]
+- [[_COMMUNITY_Community 23|Community 23]]
+- [[_COMMUNITY_Community 24|Community 24]]
+- [[_COMMUNITY_Community 25|Community 25]]
+- [[_COMMUNITY_Community 26|Community 26]]
+- [[_COMMUNITY_Community 27|Community 27]]
+- [[_COMMUNITY_Community 28|Community 28]]
+- [[_COMMUNITY_Community 29|Community 29]]
+- [[_COMMUNITY_Community 30|Community 30]]
+- [[_COMMUNITY_Community 31|Community 31]]
+- [[_COMMUNITY_Community 32|Community 32]]
+- [[_COMMUNITY_Community 33|Community 33]]
+- [[_COMMUNITY_Community 34|Community 34]]
+- [[_COMMUNITY_Community 35|Community 35]]
+- [[_COMMUNITY_Community 36|Community 36]]
+- [[_COMMUNITY_Community 37|Community 37]]
+- [[_COMMUNITY_Community 38|Community 38]]
+- [[_COMMUNITY_Community 39|Community 39]]
+- [[_COMMUNITY_Community 40|Community 40]]
+- [[_COMMUNITY_Community 41|Community 41]]
+- [[_COMMUNITY_Community 42|Community 42]]
+- [[_COMMUNITY_Community 43|Community 43]]
+- [[_COMMUNITY_Community 44|Community 44]]
+- [[_COMMUNITY_Community 45|Community 45]]
+- [[_COMMUNITY_Community 46|Community 46]]
+- [[_COMMUNITY_Community 47|Community 47]]
+- [[_COMMUNITY_Community 48|Community 48]]
+- [[_COMMUNITY_Community 49|Community 49]]
+- [[_COMMUNITY_Community 50|Community 50]]
+- [[_COMMUNITY_Community 51|Community 51]]
+- [[_COMMUNITY_Community 52|Community 52]]
+- [[_COMMUNITY_Community 53|Community 53]]
+- [[_COMMUNITY_Community 54|Community 54]]
+- [[_COMMUNITY_Community 55|Community 55]]
+- [[_COMMUNITY_Community 56|Community 56]]
+- [[_COMMUNITY_Community 57|Community 57]]
+- [[_COMMUNITY_Community 58|Community 58]]
+- [[_COMMUNITY_Community 59|Community 59]]
+- [[_COMMUNITY_Community 60|Community 60]]
+- [[_COMMUNITY_Community 61|Community 61]]
+- [[_COMMUNITY_Community 62|Community 62]]
+- [[_COMMUNITY_Community 63|Community 63]]
+- [[_COMMUNITY_Community 64|Community 64]]
+- [[_COMMUNITY_Community 65|Community 65]]
+- [[_COMMUNITY_Community 66|Community 66]]
+- [[_COMMUNITY_Community 67|Community 67]]
+- [[_COMMUNITY_Community 68|Community 68]]
+- [[_COMMUNITY_Community 69|Community 69]]
+- [[_COMMUNITY_Community 70|Community 70]]
+- [[_COMMUNITY_Community 71|Community 71]]
+- [[_COMMUNITY_Community 72|Community 72]]
+- [[_COMMUNITY_Community 73|Community 73]]
+- [[_COMMUNITY_Community 74|Community 74]]
+- [[_COMMUNITY_Community 75|Community 75]]
+- [[_COMMUNITY_Community 76|Community 76]]
+- [[_COMMUNITY_Community 77|Community 77]]
+- [[_COMMUNITY_Community 78|Community 78]]
+- [[_COMMUNITY_Community 79|Community 79]]
+- [[_COMMUNITY_Community 80|Community 80]]
+- [[_COMMUNITY_Community 81|Community 81]]
+- [[_COMMUNITY_Community 82|Community 82]]
+- [[_COMMUNITY_Community 83|Community 83]]
+- [[_COMMUNITY_Community 84|Community 84]]
 
 ## God Nodes (most connected - your core abstractions)
-1. `LLMResponse` - 120 edges
-2. `RagRetriever` - 90 edges
-3. `DiagnosticAgent` - 84 edges
-4. `DiagnosticState` - 82 edges
-5. `KnowledgeAgent` - 74 edges
-6. `DtcResolver` - 67 edges
-7. `AgentInterface` - 65 edges
-8. `TroubleshootAgent` - 60 edges
-9. `execute()` - 58 edges
-10. `EventBus` - 49 edges
+1. `LLMResponse` - 131 edges
+2. `DiagnosticState` - 129 edges
+3. `DiagnosticAgent` - 120 edges
+4. `RagRetriever` - 94 edges
+5. `AgentInterface` - 90 edges
+6. `TroubleshootAgent` - 89 edges
+7. `KnowledgeAgent` - 81 edges
+8. `EventBus` - 76 edges
+9. `DtcResolver` - 73 edges
+10. `execute()` - 73 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `_llm_returning_text()` --calls--> `LLMResponse`  [INFERRED]
-  backend\tests\unit\test_diagnostic_agent.py → backend\adapters\llm_router.py
-- `TestThresholdMethod` --uses--> `SensorAgent`  [INFERRED]
-  backend\tests\unit\test_sensor_agent.py → backend\agents\sensor_agent.py
-- `TestZScoreMethod` --uses--> `SensorAgent`  [INFERRED]
-  backend\tests\unit\test_sensor_agent.py → backend\agents\sensor_agent.py
-- `TestIsolationForestMethod` --uses--> `SensorAgent`  [INFERRED]
-  backend\tests\unit\test_sensor_agent.py → backend\agents\sensor_agent.py
-- `TestRouting` --uses--> `SensorAgent`  [INFERRED]
-  backend\tests\unit\test_sensor_agent.py → backend\agents\sensor_agent.py
+- `LLMResponse` --calls--> `_llm_returning_text()`  [INFERRED]
+  backend\adapters\llm_router.py → E:\Technod8\Agentic Vehicle Diagnostic System\avds-platform\backend\tests\unit\test_diagnostic_agent.py
+- `ScanAgent` --uses--> `TestScanAgent`  [INFERRED]
+  E:\Technod8\Agentic Vehicle Diagnostic System\avds-platform\backend\agents\scan_agent.py → E:\Technod8\Agentic Vehicle Diagnostic System\avds-platform\backend\tests\unit\test_scan_agent.py
+- `ScanAgent` --uses--> `Unit tests for backend.agents.scan_agent.`  [INFERRED]
+  E:\Technod8\Agentic Vehicle Diagnostic System\avds-platform\backend\agents\scan_agent.py → E:\Technod8\Agentic Vehicle Diagnostic System\avds-platform\backend\tests\unit\test_scan_agent.py
+- `SensorAgent` --uses--> `TestThresholdMethod`  [INFERRED]
+  backend\agents\sensor_agent.py → backend\tests\unit\test_sensor_agent.py
+- `SensorAgent` --uses--> `TestZScoreMethod`  [INFERRED]
+  backend\agents\sensor_agent.py → backend\tests\unit\test_sensor_agent.py
 
 ## Hyperedges (group relationships)
 - **Engine System Parts Cluster** — blender_enginemain, blender_crankshaft, blender_cylinder_head, blender_engine_block, blender_piston_1, blender_piston_2, blender_piston_3, blender_piston_4, blender_spark_plug_1, blender_spark_plug_2, blender_spark_plug_3, blender_spark_plug_4, blender_camshaft_pulley_1, blender_camshaft_pulley_2, blender_fly_wheel, blender_ring_gear, blender_oil_pan [EXTRACTED 1.00]
@@ -119,388 +134,478 @@
 
 ## Communities
 
-### Community 0 - "RAG Ingestion Pipeline"
+### Community 0 - "Community 0"
 Cohesion: 0.03
-Nodes (88): _detect_heading(), HeaderAwareChunker, Header-aware recursive text splitter for PDF manual ingestion.  Produces two tie, Internal: a run of non-heading text sharing a section context., Convert pages to a flat list of _Segments, updating section_path on headings., Greedily pack segments into chunks, rolling back by overlap on overflow., Split a single oversized segment at word boundaries with overlap., Derive child chunks from a parent TextChunk. (+80 more)
+Nodes (180): DiagnosticAgent, Extract the ``diagnoses`` array from the LLM JSON response., DtcResolver, GeminiAdapter, Google Gemini adapter — thin wrapper around LiteLLM.  Uses the Google AI Studio, Clamp temperature to >= 1.0 for Gemini 3 models.          LiteLLM warns that tem, LiteLLM-backed adapter for Google Gemini., Clamp temperature to >= 1.0 for Gemini 3 models.          LiteLLM warns that tem (+172 more)
 
-### Community 1 - "Agent Framework & LangGraph Engine"
-Cohesion: 0.04
-Nodes (121): AgentInterface, Contract every AutoDiag agent must honor.      Attributes:         name: Stable, Run one agent step and return the updated state.          Implementations MUST:, AgentInterface, GraphRecursionError, WebSocket JSON-RPC 2.0 bridge between the client and the backend.  Implements th, Return (anomaly_pid_list, critical_alert_strings).      anomaly_pid_list — PIDs, Push ``update_sensors`` notifications every ``interval`` seconds.      Runs as a (+113 more)
+### Community 1 - "Community 1"
+Cohesion: 0.02
+Nodes (190): AgentInterface, Abstract base class for every LangGraph agent in AutoDiag.  Every concrete agent, Contract every AutoDiag agent must honor.      Attributes:         name: Stable, Run one agent step and return the updated state.          Implementations MUST:, _get_simulator(), get_simulator_dtc_catalog(), get_simulator_status(), GraphRecursionError (+182 more)
 
-### Community 2 - "Diagnostic Agent & DTC Analysis"
+### Community 2 - "Community 2"
+Cohesion: 0.02
+Nodes (142): AGEClientError, _AgtypeLoader, AsyncAGEClient, _configure_conn(), Async Apache AGE client for AutoDiag knowledge graphs.  Wraps psycopg3 AsyncConn, Close the connection pool gracefully., Execute a parameterised Cypher query and return rows as dicts.          Args:, Execute a Cypher statement that returns no columns (MERGE, SET, etc.). (+134 more)
+
+### Community 3 - "Community 3"
 Cohesion: 0.03
-Nodes (100): _clip01(), DiagnosticAgent, _extract_json_object(), _format_anomaly_block(), _format_dtc_block(), _format_kg_block(), _format_manual_context_block(), _format_selected_part() (+92 more)
+Nodes (90): Open the connection pool.  Must be called before any other method., _detect_heading(), HeaderAwareChunker, Header-aware recursive text splitter for PDF manual ingestion.  Produces two tie, Internal: a run of non-heading text sharing a section context., Convert pages to a flat list of _Segments, updating section_path on headings., Greedily pack segments into chunks, rolling back by overlap on overflow., Split a single oversized segment at word boundaries with overlap. (+82 more)
 
-### Community 3 - "MCP Servers & Repair Tools"
+### Community 4 - "Community 4"
 Cohesion: 0.03
-Nodes (87): build_mcp_tool_registry(), list_mcp_servers(), PDF-to-Qdrant ingestion pipeline for AutoDiag vehicle manuals.  Public surface::, Return metadata for all registered MCP servers.      Useful for health checks, s, Build the tool registry populated with MCP-server-backed callables.      Returns, get_torque_specs(), init_retriever(), main() (+79 more)
+Nodes (113): _build_ai_response(), _check_stream_thresholds(), _diagnostic_state(), dispatch(), _drain_pending_commands(), _dtc_to_sequence_id(), _error(), _fallback_ai_text() (+105 more)
 
-### Community 4 - "LLM Router & Cloud Adapters"
-Cohesion: 0.05
-Nodes (72): GeminiAdapter, Google Gemini adapter — thin wrapper around LiteLLM.  Uses the Google AI Studio, LiteLLM-backed adapter for Google Gemini., Clamp temperature to >= 1.0 for Gemini 3 models.          LiteLLM warns that tem, _fallback_error(), from_env(), get_router(), LLMResponse (+64 more)
+### Community 5 - "Community 5"
+Cohesion: 0.03
+Nodes (57): Resolve OBD-II / UDS DTC codes to candidate parts via per-vehicle JSON., Search Technical Service Bulletins matching the described symptoms.      Searche, search_tsb(), OBD scanner tool used by agents for VIN/DTC/PID reads.  This tool intentionally, Read-only OBD scan wrapper with a DiagnosticAgent-compatible shape., _default_fixtures_path(), _hit_to_doc(), Hybrid RAG retriever — dense + sparse Qdrant search with RRF fusion.  Wraps two (+49 more)
 
-### Community 5 - "Sensor Agent & WebSocket Bridge"
-Cohesion: 0.05
-Nodes (88): BaseModel, _build_ai_response(), _check_stream_thresholds(), _diagnostic_state(), dispatch(), _drain_pending_commands(), _dtc_to_sequence_id(), _error() (+80 more)
-
-### Community 6 - "OBD-II ELM327 Connector"
-Cohesion: 0.04
-Nodes (76): _decode_dtc(), ELM327Client, ELM327Error, _hex_bytes(), Custom ELM327 wrapper using only pyserial (BSD-3).  Implements the minimum subse, Send a single AT or OBD command and read until the prompt.          Args:, Parse a Mode 03 / Mode 07 DTC response.          Args:             reply: Raw EL, Read the 17-character VIN via Mode 09 PID 02.          Returns:             The (+68 more)
-
-### Community 7 - "Supervisor & Multi-Agent Routing"
+### Community 6 - "Community 6"
 Cohesion: 0.07
-Nodes (71): execute(), RuntimeError, empty_state(), Build a fresh DiagnosticState with required fields populated.      Args:, _last_user_message(), _normalize_to_state(), _parse_intent(), _rule_based_intent() (+63 more)
+Nodes (83): execute(), empty_state(), Build a fresh DiagnosticState with required fields populated.      Args:, LLM-based intent classifier and router., Compact counts used in the supervisor prompt., _state_summary(), SupervisorAgent, _llm_returning_json() (+75 more)
 
-### Community 8 - "Blender 3D Vehicle Parts"
+### Community 7 - "Community 7"
+Cohesion: 0.04
+Nodes (65): _build_citations(), _build_references(), _classify_query_type(), _deterministic_answer_from_references(), _extract_component_hint(), _format_references_block(), _latest_user_question(), _rag_disabled() (+57 more)
+
+### Community 8 - "Community 8"
 Cohesion: 0.03
 Nodes (73): Air Cleaner, Air Filter, Car Body Shell, Bonnet (Hood), Brake Fluid Reservoir, Brake Pedal, BrakeExport Assembly, Caliper Disc L (+65 more)
 
-### Community 9 - "Core Interfaces & ABCs"
+### Community 9 - "Community 9"
 Cohesion: 0.04
-Nodes (43): ABC, Abstract base class for every LangGraph agent in AutoDiag.  Every concrete agent, log_repair(), main(), _parse_args(), FastMCP server for repair case history search and outcome logging.  Tools: - ``s, CLI entrypoint — run the FastMCP history server.      Args:         argv: Argume, Search past DecisionTrace records matching a DTC code and vehicle class.      Qu (+35 more)
+Nodes (51): assign_metadata(), _candidate_paths(), Bulk-assign AutoDiag custom properties to Blender objects.  Usage in Blender:, _resolve_metadata_path(), _serialize_value(), _default_assets_root(), _hit(), _merge_siblings() (+43 more)
 
-### Community 10 - "Platform Architecture Docs"
+### Community 10 - "Community 10"
+Cohesion: 0.07
+Nodes (46): AgentInterface, get_session(), set_dtc_reader(), set_engine(), set_pid_reader(), _assert_agent_set(), build_diagnostic_engine(), _default_agents() (+38 more)
+
+### Community 11 - "Community 11"
 Cohesion: 0.05
 Nodes (47): ACE Self-Learning Loop, Apache AGE (PostgreSQL Graph), AutoDiag Platform, Bayesian Update Formula (P_new = α × obs + (1-α) × P_old), Bayesian Edge Updater, BGE-M3 Embeddings, BRIDGE_CONTRACT.md, CAN Bus Safety (Read-Only Default) (+39 more)
 
-### Community 11 - "DiagnosticState TypedDict"
-Cohesion: 0.1
-Nodes (22): AnomalyFlag, AuditEntry, Diagnosis, DTC, FeedbackEntry, DiagnosticState — the single source of truth passed between LangGraph nodes.  Ev, A diagnostic trouble code as decoded from OBD-II Mode 03 / 07 / 0A., A single sample from an OBD-II PID or CAN signal. (+14 more)
-
-### Community 12 - "Vehicle Service & Profiles"
+### Community 12 - "Community 12"
 Cohesion: 0.08
 Nodes (34): TestProfileLoading, Unit tests for the VIN-based vehicle resolution service., test_decode_vin_year_2010(), test_decode_vin_year_2020(), test_decode_vin_year_2024(), test_decode_vin_year_2030_last_letter(), test_decode_vin_year_digits_2031_2039(), test_decode_vin_year_lowercase_accepted() (+26 more)
 
-### Community 13 - "Plugin Registry & DI"
+### Community 13 - "Community 13"
 Cohesion: 0.1
-Nodes (15): Plugin registry with importlib-driven discovery.  Modules under a configured pac, Return all registered plugin names, sorted., Dynamic plugin registry keyed by ``cls.name``.      Args:         base_class: Th, Walk ``self.package`` and register every concrete subclass.          Returns:, Manually register a plugin. Useful in tests and for decorators., Registry, _Alpha, _Base (+7 more)
+Nodes (22): AnomalyFlag, AuditEntry, Diagnosis, DTC, FeedbackEntry, DiagnosticState — the single source of truth passed between LangGraph nodes.  Ev, A diagnostic trouble code as decoded from OBD-II Mode 03 / 07 / 0A., A single sample from an OBD-II PID or CAN signal. (+14 more)
 
-### Community 14 - "Manuals MCP Server Tests"
-Cohesion: 0.1
-Nodes (32): _call(), Integration tests for the manuals FastMCP server.  Tests run in-process against, Initialize the manuals MCP server with the test corpus and clean up., Invoke a FastMCP tool and unwrap the result to a native Python value.      Handl, All four manuals tools must appear in the FastMCP tool list., Component name match must be case-insensitive substring., Calling _require_retriever() after init_retriever() returns the same instance., server() (+24 more)
+### Community 14 - "Community 14"
+Cohesion: 0.09
+Nodes (27): log_repair(), main(), _parse_args(), FastMCP server for repair case history search and outcome logging.  Tools: - ``s, CLI entrypoint — run the FastMCP history server.      Args:         argv: Argume, Search past DecisionTrace records matching a DTC code and vehicle class.      Qu, Record a completed repair outcome into the Episodic knowledge graph.      Create, search_cases() (+19 more)
 
-### Community 15 - "Bridge WebSocket Tests"
-Cohesion: 0.1
-Nodes (10): Register ``handler`` for ``subject``., Return the number of handlers registered for ``subject``., Integration tests for the WebSocket JSON-RPC bridge., _recv_response(), test_handler_exceptions_are_isolated(), test_publish_reaches_subscribers(), TestEventBusFanout, TestHealth (+2 more)
+### Community 15 - "Community 15"
+Cohesion: 0.07
+Nodes (14): BridgeProvider(), voteDown(), voteUp(), respond(), handleSubmit(), deriveSeverity(), handleMoreInfo(), handleStartRepair() (+6 more)
 
-### Community 16 - "Frontend Chat & Bridge Provider"
+### Community 16 - "Community 16"
+Cohesion: 0.15
+Nodes (17): shutdown_client(), test_disconnect_is_idempotent(), _call(), Integration tests for the OBD-II FastMCP server, end-to-end via simulator.  Thes, Initialize the module-level client with the simulator and clear audit., Invoke a FastMCP tool and unwrap the result into native Python.      FastMCP ret, server(), test_audit_trail_captures_handshake() (+9 more)
+
+### Community 17 - "Community 17"
 Cohesion: 0.12
-Nodes (8): BridgeProvider(), vote(), respond(), handleSubmit(), normalizeDtc(), normalizeDtcList(), sendBridge(), useBridge()
+Nodes (8): ABC, MemoryInterface, Abstract base class for memory backends.  A memory backend stores key/value item, Contract every AutoDiag memory backend must honor., Abstract base class for tools exposed to AutoDiag agents.  Tools are the only wa, Abstract base class for OBD-II / CAN vehicle adapters.  Concrete implementations, Contract every AutoDiag vehicle adapter must honor.      All methods are async b, VehicleInterface
 
-### Community 17 - "Blender Asset Pipeline Scripts"
-Cohesion: 0.19
-Nodes (12): assign_metadata(), _candidate_paths(), Bulk-assign AutoDiag custom properties to Blender objects.  Usage in Blender:, _resolve_metadata_path(), _serialize_value(), Load ColQwen2.5 model weights.  Call once at startup.          Raises:, build_scene(), _hex_to_rgba() (+4 more)
+### Community 18 - "Community 18"
+Cohesion: 0.32
+Nodes (11): build_document(), _collect_dtc_primaries(), main(), _part_meta(), Minimal access path + target motion for RepairPlanner coverage., _spark_plug_sequence(), _step(), _stub_sequence() (+3 more)
 
-### Community 18 - "OBD Server Integration Tests"
-Cohesion: 0.24
-Nodes (12): _call(), Integration tests for the OBD-II FastMCP server, end-to-end via simulator.  Thes, Invoke a FastMCP tool and unwrap the result into native Python.      FastMCP ret, test_audit_trail_records_every_command(), test_audit_trail_records_freeze_frame_subcommands(), test_get_protocol_info_returns_voltage_and_protocol(), test_read_dtcs_merges_stored_and_pending(), test_read_freeze_frame_returns_snapshot() (+4 more)
+### Community 19 - "Community 19"
+Cohesion: 0.43
+Nodes (2): TestHelpers, _extract_json_object()
 
-### Community 19 - "Workflow Panel UI"
-Cohesion: 0.33
+### Community 20 - "Community 20"
+Cohesion: 0.29
 Nodes (0): 
 
-### Community 20 - "3D Scene & Command Consumer"
+### Community 21 - "Community 21"
 Cohesion: 0.33
 Nodes (2): use3DCommands(), CommandConsumer()
 
-### Community 21 - "Part Highlighter Component"
+### Community 22 - "Community 22"
 Cohesion: 0.4
 Nodes (0): 
 
-### Community 22 - "Vehicle Model & Part Registry"
+### Community 23 - "Community 23"
 Cohesion: 0.5
 Nodes (0): 
 
-### Community 23 - "App Entry & Home Page"
+### Community 24 - "Community 24"
 Cohesion: 0.67
 Nodes (0): 
 
-### Community 24 - "DTC Panel Component"
+### Community 25 - "Community 25"
 Cohesion: 0.67
 Nodes (0): 
 
-### Community 25 - "Gauge Sensor Component"
+### Community 26 - "Community 26"
 Cohesion: 0.67
 Nodes (0): 
 
-### Community 26 - "X-Ray Controller"
+### Community 27 - "Community 27"
 Cohesion: 0.67
 Nodes (0): 
 
-### Community 27 - "X-Ray Material Shader"
-Cohesion: 0.67
-Nodes (0): 
-
-### Community 28 - "Root Layout"
+### Community 28 - "Community 28"
 Cohesion: 1.0
 Nodes (0): 
 
-### Community 29 - "Chat Panel"
+### Community 29 - "Community 29"
 Cohesion: 1.0
 Nodes (0): 
 
-### Community 30 - "Camera Controller"
+### Community 30 - "Community 30"
 Cohesion: 1.0
 Nodes (0): 
 
-### Community 31 - "Exploded View Component"
+### Community 31 - "Community 31"
 Cohesion: 1.0
 Nodes (0): 
 
-### Community 32 - "X-Ray Toggle"
+### Community 32 - "Community 32"
 Cohesion: 1.0
 Nodes (0): 
 
-### Community 33 - "Session Store"
+### Community 33 - "Community 33"
 Cohesion: 1.0
 Nodes (0): 
 
-### Community 34 - "Telemetry Store"
+### Community 34 - "Community 34"
 Cohesion: 1.0
 Nodes (0): 
 
-### Community 35 - "Vehicle Manifest & Profile Config"
+### Community 35 - "Community 35"
 Cohesion: 1.0
 Nodes (2): VIN Manifest (manifest.json), Vehicle Profile YAML
 
-### Community 36 - "Backend Init"
+### Community 36 - "Community 36"
 Cohesion: 1.0
 Nodes (0): 
 
-### Community 37 - "Adapter Module Init"
+### Community 37 - "Community 37"
 Cohesion: 1.0
 Nodes (0): 
 
-### Community 38 - "Agents Module Init"
+### Community 38 - "Community 38"
 Cohesion: 1.0
 Nodes (0): 
 
-### Community 39 - "Agent Skills Init"
+### Community 39 - "Community 39"
 Cohesion: 1.0
 Nodes (0): 
 
-### Community 40 - "Core Module Init"
+### Community 40 - "Community 40"
 Cohesion: 1.0
 Nodes (0): 
 
-### Community 41 - "Memory Interface Rationale A"
+### Community 41 - "Community 41"
 Cohesion: 1.0
 Nodes (1): Persist a value under ``key``.          Args:             key: Stable identifier
 
-### Community 42 - "Memory Interface Rationale B"
+### Community 42 - "Community 42"
 Cohesion: 1.0
 Nodes (1): Fetch the value for ``key`` or ``None`` if it does not exist.          Args:
 
-### Community 43 - "Memory Interface Rationale C"
+### Community 43 - "Community 43"
 Cohesion: 1.0
 Nodes (1): Semantic search returning the top-k most relevant items.          Args:
 
-### Community 44 - "Tool Interface Rationale"
+### Community 44 - "Community 44"
 Cohesion: 1.0
 Nodes (1): Execute the tool with validated parameters.          Implementations MUST:
 
-### Community 45 - "Vehicle Interface Rationale A"
+### Community 45 - "Community 45"
 Cohesion: 1.0
 Nodes (1): Open the adapter on ``port`` and run the init handshake.          Args:
 
-### Community 46 - "Vehicle Interface Rationale B"
+### Community 46 - "Community 46"
 Cohesion: 1.0
 Nodes (1): Read the 17-character Vehicle Identification Number via Mode 09.          Return
 
-### Community 47 - "Vehicle Interface Rationale C"
+### Community 47 - "Community 47"
 Cohesion: 1.0
 Nodes (1): Read stored diagnostic trouble codes via Mode 03.          Returns:
 
-### Community 48 - "Vehicle Interface Rationale D"
+### Community 48 - "Community 48"
 Cohesion: 1.0
 Nodes (1): Read a single live parameter via Mode 01.          Args:             pid: Two-ch
 
-### Community 49 - "Vehicle Interface Rationale E"
+### Community 49 - "Community 49"
 Cohesion: 1.0
 Nodes (1): Close the adapter cleanly. Idempotent.
 
-### Community 50 - "Core Interfaces Init"
+### Community 50 - "Community 50"
 Cohesion: 1.0
 Nodes (0): 
 
-### Community 51 - "Knowledge Graph Init"
+### Community 51 - "Community 51"
 Cohesion: 1.0
 Nodes (0): 
 
-### Community 52 - "Services Init"
+### Community 52 - "Community 52"
 Cohesion: 1.0
 Nodes (0): 
 
-### Community 53 - "ELM327 Rationale A"
+### Community 53 - "Community 53"
+Cohesion: 1.0
+Nodes (0): 
+
+### Community 54 - "Community 54"
 Cohesion: 1.0
 Nodes (1): Concatenate every hex byte across all lines of an ELM327 reply.          Tolerat
 
-### Community 54 - "ELM327 Rationale B"
+### Community 55 - "Community 55"
 Cohesion: 1.0
 Nodes (1): Decode a 2-byte DTC pair into a P/C/B/U code string.          First nibble of ``
 
-### Community 55 - "Connector Module Init"
+### Community 56 - "Community 56"
 Cohesion: 1.0
 Nodes (0): 
 
-### Community 56 - "Chunker Rationale"
+### Community 57 - "Community 57"
 Cohesion: 1.0
 Nodes (1): Return the cleaned heading text if *line* is a section header, else None.
 
-### Community 57 - "Embedder Rationale A"
+### Community 58 - "Community 58"
 Cohesion: 1.0
 Nodes (1): True if the real model weights are in memory.
 
-### Community 58 - "Embedder Rationale B"
+### Community 59 - "Community 59"
 Cohesion: 1.0
 Nodes (1): True if the real model weights are in memory.
 
-### Community 59 - "Tests Init"
+### Community 60 - "Community 60"
 Cohesion: 1.0
 Nodes (0): 
 
-### Community 60 - "E2E Tests Init"
+### Community 61 - "Community 61"
 Cohesion: 1.0
 Nodes (0): 
 
-### Community 61 - "Integration Tests Init"
+### Community 62 - "Community 62"
 Cohesion: 1.0
 Nodes (0): 
 
-### Community 62 - "Unit Tests Init"
+### Community 63 - "Community 63"
 Cohesion: 1.0
 Nodes (0): 
 
-### Community 63 - "Next.js Type Declarations"
+### Community 64 - "Community 64"
 Cohesion: 1.0
 Nodes (0): 
 
-### Community 64 - "Next.js Config"
+### Community 65 - "Community 65"
 Cohesion: 1.0
 Nodes (0): 
 
-### Community 65 - "PostCSS Config"
+### Community 66 - "Community 66"
 Cohesion: 1.0
 Nodes (0): 
 
-### Community 66 - "Tailwind Config"
+### Community 67 - "Community 67"
 Cohesion: 1.0
 Nodes (0): 
 
-### Community 67 - "Sensor Dashboard Component"
+### Community 68 - "Community 68"
 Cohesion: 1.0
 Nodes (0): 
 
-### Community 68 - "Part Tooltip Component"
+### Community 69 - "Community 69"
 Cohesion: 1.0
 Nodes (0): 
 
-### Community 69 - "Scene Store"
+### Community 70 - "Community 70"
 Cohesion: 1.0
 Nodes (0): 
+
+### Community 71 - "Community 71"
+Cohesion: 1.0
+Nodes (1): Liveness probe. Returns ``{"status": "ok"}``.
+
+### Community 72 - "Community 72"
+Cohesion: 1.0
+Nodes (1): WebSocket bridge — delegates to the JSON-RPC handler.
+
+### Community 73 - "Community 73"
+Cohesion: 1.0
+Nodes (1): Inject a named fault into the ELM327 simulator.      Available fault names:
+
+### Community 74 - "Community 74"
+Cohesion: 1.0
+Nodes (1): Return the current simulator state (active fault, etc.).
+
+### Community 75 - "Community 75"
+Cohesion: 1.0
+Nodes (1): Return bridge wiring status for local debugging.
+
+### Community 76 - "Community 76"
+Cohesion: 1.0
+Nodes (1): A diagnostic trouble code as decoded from OBD-II Mode 03 / 07 / 0A.
+
+### Community 77 - "Community 77"
+Cohesion: 1.0
+Nodes (1): A single sample from an OBD-II PID or CAN signal.
+
+### Community 78 - "Community 78"
+Cohesion: 1.0
+Nodes (1): A statistical anomaly detected by the sensor agent.
+
+### Community 79 - "Community 79"
+Cohesion: 1.0
+Nodes (1): A candidate root-cause hypothesis with confidence and evidence.
+
+### Community 80 - "Community 80"
+Cohesion: 1.0
+Nodes (1): One step in a repair / troubleshooting procedure.
+
+### Community 81 - "Community 81"
+Cohesion: 1.0
+Nodes (1): Technician feedback on a diagnosis.
+
+### Community 82 - "Community 82"
+Cohesion: 1.0
+Nodes (1): One row of the per-session audit log.
+
+### Community 83 - "Community 83"
+Cohesion: 1.0
+Nodes (1): The full state object threaded through every LangGraph node.      Marked ``total
+
+### Community 84 - "Community 84"
+Cohesion: 1.0
+Nodes (1): Build a fresh DiagnosticState with required fields populated.      Args:
 
 ## Knowledge Gaps
-- **186 isolated node(s):** `AutoDiag FastAPI entrypoint.  Exposes:     - GET  /health        liveness probe`, `Startup / shutdown hooks.`, `Liveness probe. Returns ``{"status": "ok"}``.`, `WebSocket bridge — delegates to the JSON-RPC handler.`, `Inject a named fault into the ELM327 simulator.      Available fault names:` (+181 more)
+- **218 isolated node(s):** `True only when an API key is present and not a placeholder.`, `True when both a Qdrant client and a text embedder are configured.`, `Convert a Qdrant ``ScoredPoint`` (or mock object) to a result dict.          The`, `In-memory async event bus.  Phase 1 placeholder for the eventual NATS JetStream`, `Async fan-out pub/sub keyed by dot-delimited subject.      Handlers are invoked` (+213 more)
   These have ≤1 connection - possible missing edges or undocumented components.
-- **Thin community `Root Layout`** (2 nodes): `layout.tsx`, `RootLayout()`
+- **Thin community `Community 28`** (2 nodes): `layout.tsx`, `RootLayout()`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Chat Panel`** (2 nodes): `handleKey()`, `ChatPanel.tsx`
+- **Thin community `Community 29`** (2 nodes): `handleKey()`, `ChatPanel.tsx`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Camera Controller`** (2 nodes): `CameraController()`, `CameraController.tsx`
+- **Thin community `Community 30`** (2 nodes): `CameraController()`, `CameraController.tsx`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Exploded View Component`** (2 nodes): `ExplodedView.tsx`, `ExplodedView()`
+- **Thin community `Community 31`** (2 nodes): `ExplodedView.tsx`, `ExplodedView()`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `X-Ray Toggle`** (2 nodes): `XRayToggle.tsx`, `XRayToggle()`
+- **Thin community `Community 32`** (2 nodes): `XRayToggle.tsx`, `XRayToggle()`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Session Store`** (2 nodes): `sessionStore.ts`, `newSessionId()`
+- **Thin community `Community 33`** (2 nodes): `sessionStore.ts`, `newSessionId()`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Telemetry Store`** (2 nodes): `telemetryStore.ts`, `appendCapped()`
+- **Thin community `Community 34`** (2 nodes): `telemetryStore.ts`, `appendCapped()`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Vehicle Manifest & Profile Config`** (2 nodes): `VIN Manifest (manifest.json)`, `Vehicle Profile YAML`
+- **Thin community `Community 35`** (2 nodes): `VIN Manifest (manifest.json)`, `Vehicle Profile YAML`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Backend Init`** (1 nodes): `__init__.py`
+- **Thin community `Community 36`** (1 nodes): `__init__.py`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Adapter Module Init`** (1 nodes): `__init__.py`
+- **Thin community `Community 37`** (1 nodes): `__init__.py`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Agents Module Init`** (1 nodes): `__init__.py`
+- **Thin community `Community 38`** (1 nodes): `__init__.py`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Agent Skills Init`** (1 nodes): `__init__.py`
+- **Thin community `Community 39`** (1 nodes): `__init__.py`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Core Module Init`** (1 nodes): `__init__.py`
+- **Thin community `Community 40`** (1 nodes): `__init__.py`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Memory Interface Rationale A`** (1 nodes): `Persist a value under ``key``.          Args:             key: Stable identifier`
+- **Thin community `Community 41`** (1 nodes): `Persist a value under ``key``.          Args:             key: Stable identifier`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Memory Interface Rationale B`** (1 nodes): `Fetch the value for ``key`` or ``None`` if it does not exist.          Args:`
+- **Thin community `Community 42`** (1 nodes): `Fetch the value for ``key`` or ``None`` if it does not exist.          Args:`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Memory Interface Rationale C`** (1 nodes): `Semantic search returning the top-k most relevant items.          Args:`
+- **Thin community `Community 43`** (1 nodes): `Semantic search returning the top-k most relevant items.          Args:`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Tool Interface Rationale`** (1 nodes): `Execute the tool with validated parameters.          Implementations MUST:`
+- **Thin community `Community 44`** (1 nodes): `Execute the tool with validated parameters.          Implementations MUST:`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Vehicle Interface Rationale A`** (1 nodes): `Open the adapter on ``port`` and run the init handshake.          Args:`
+- **Thin community `Community 45`** (1 nodes): `Open the adapter on ``port`` and run the init handshake.          Args:`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Vehicle Interface Rationale B`** (1 nodes): `Read the 17-character Vehicle Identification Number via Mode 09.          Return`
+- **Thin community `Community 46`** (1 nodes): `Read the 17-character Vehicle Identification Number via Mode 09.          Return`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Vehicle Interface Rationale C`** (1 nodes): `Read stored diagnostic trouble codes via Mode 03.          Returns:`
+- **Thin community `Community 47`** (1 nodes): `Read stored diagnostic trouble codes via Mode 03.          Returns:`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Vehicle Interface Rationale D`** (1 nodes): `Read a single live parameter via Mode 01.          Args:             pid: Two-ch`
+- **Thin community `Community 48`** (1 nodes): `Read a single live parameter via Mode 01.          Args:             pid: Two-ch`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Vehicle Interface Rationale E`** (1 nodes): `Close the adapter cleanly. Idempotent.`
+- **Thin community `Community 49`** (1 nodes): `Close the adapter cleanly. Idempotent.`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Core Interfaces Init`** (1 nodes): `__init__.py`
+- **Thin community `Community 50`** (1 nodes): `__init__.py`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Knowledge Graph Init`** (1 nodes): `__init__.py`
+- **Thin community `Community 51`** (1 nodes): `__init__.py`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Services Init`** (1 nodes): `__init__.py`
+- **Thin community `Community 52`** (1 nodes): `__init__.py`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `ELM327 Rationale A`** (1 nodes): `Concatenate every hex byte across all lines of an ELM327 reply.          Tolerat`
+- **Thin community `Community 53`** (1 nodes): `__init__.py`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `ELM327 Rationale B`** (1 nodes): `Decode a 2-byte DTC pair into a P/C/B/U code string.          First nibble of ```
+- **Thin community `Community 54`** (1 nodes): `Concatenate every hex byte across all lines of an ELM327 reply.          Tolerat`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Connector Module Init`** (1 nodes): `__init__.py`
+- **Thin community `Community 55`** (1 nodes): `Decode a 2-byte DTC pair into a P/C/B/U code string.          First nibble of ```
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Chunker Rationale`** (1 nodes): `Return the cleaned heading text if *line* is a section header, else None.`
+- **Thin community `Community 56`** (1 nodes): `__init__.py`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Embedder Rationale A`** (1 nodes): `True if the real model weights are in memory.`
+- **Thin community `Community 57`** (1 nodes): `Return the cleaned heading text if *line* is a section header, else None.`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Embedder Rationale B`** (1 nodes): `True if the real model weights are in memory.`
+- **Thin community `Community 58`** (1 nodes): `True if the real model weights are in memory.`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Tests Init`** (1 nodes): `__init__.py`
+- **Thin community `Community 59`** (1 nodes): `True if the real model weights are in memory.`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `E2E Tests Init`** (1 nodes): `__init__.py`
+- **Thin community `Community 60`** (1 nodes): `__init__.py`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Integration Tests Init`** (1 nodes): `__init__.py`
+- **Thin community `Community 61`** (1 nodes): `__init__.py`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Unit Tests Init`** (1 nodes): `__init__.py`
+- **Thin community `Community 62`** (1 nodes): `__init__.py`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Next.js Type Declarations`** (1 nodes): `next-env.d.ts`
+- **Thin community `Community 63`** (1 nodes): `__init__.py`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Next.js Config`** (1 nodes): `next.config.ts`
+- **Thin community `Community 64`** (1 nodes): `next-env.d.ts`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `PostCSS Config`** (1 nodes): `postcss.config.mjs`
+- **Thin community `Community 65`** (1 nodes): `next.config.ts`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Tailwind Config`** (1 nodes): `tailwind.config.ts`
+- **Thin community `Community 66`** (1 nodes): `postcss.config.mjs`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Sensor Dashboard Component`** (1 nodes): `SensorDashboard.tsx`
+- **Thin community `Community 67`** (1 nodes): `tailwind.config.ts`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Part Tooltip Component`** (1 nodes): `PartTooltip.tsx`
+- **Thin community `Community 68`** (1 nodes): `SensorDashboard.tsx`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
-- **Thin community `Scene Store`** (1 nodes): `sceneStore.ts`
+- **Thin community `Community 69`** (1 nodes): `PartTooltip.tsx`
+  Too small to be a meaningful cluster - may be noise or needs more connections extracted.
+- **Thin community `Community 70`** (1 nodes): `sceneStore.ts`
+  Too small to be a meaningful cluster - may be noise or needs more connections extracted.
+- **Thin community `Community 71`** (1 nodes): `Liveness probe. Returns ``{"status": "ok"}``.`
+  Too small to be a meaningful cluster - may be noise or needs more connections extracted.
+- **Thin community `Community 72`** (1 nodes): `WebSocket bridge — delegates to the JSON-RPC handler.`
+  Too small to be a meaningful cluster - may be noise or needs more connections extracted.
+- **Thin community `Community 73`** (1 nodes): `Inject a named fault into the ELM327 simulator.      Available fault names:`
+  Too small to be a meaningful cluster - may be noise or needs more connections extracted.
+- **Thin community `Community 74`** (1 nodes): `Return the current simulator state (active fault, etc.).`
+  Too small to be a meaningful cluster - may be noise or needs more connections extracted.
+- **Thin community `Community 75`** (1 nodes): `Return bridge wiring status for local debugging.`
+  Too small to be a meaningful cluster - may be noise or needs more connections extracted.
+- **Thin community `Community 76`** (1 nodes): `A diagnostic trouble code as decoded from OBD-II Mode 03 / 07 / 0A.`
+  Too small to be a meaningful cluster - may be noise or needs more connections extracted.
+- **Thin community `Community 77`** (1 nodes): `A single sample from an OBD-II PID or CAN signal.`
+  Too small to be a meaningful cluster - may be noise or needs more connections extracted.
+- **Thin community `Community 78`** (1 nodes): `A statistical anomaly detected by the sensor agent.`
+  Too small to be a meaningful cluster - may be noise or needs more connections extracted.
+- **Thin community `Community 79`** (1 nodes): `A candidate root-cause hypothesis with confidence and evidence.`
+  Too small to be a meaningful cluster - may be noise or needs more connections extracted.
+- **Thin community `Community 80`** (1 nodes): `One step in a repair / troubleshooting procedure.`
+  Too small to be a meaningful cluster - may be noise or needs more connections extracted.
+- **Thin community `Community 81`** (1 nodes): `Technician feedback on a diagnosis.`
+  Too small to be a meaningful cluster - may be noise or needs more connections extracted.
+- **Thin community `Community 82`** (1 nodes): `One row of the per-session audit log.`
+  Too small to be a meaningful cluster - may be noise or needs more connections extracted.
+- **Thin community `Community 83`** (1 nodes): `The full state object threaded through every LangGraph node.      Marked ``total`
+  Too small to be a meaningful cluster - may be noise or needs more connections extracted.
+- **Thin community `Community 84`** (1 nodes): `Build a fresh DiagnosticState with required fields populated.      Args:`
   Too small to be a meaningful cluster - may be noise or needs more connections extracted.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `DiagnosticState` connect `Agent Framework & LangGraph Engine` to `Core Interfaces & ABCs`, `Diagnostic Agent & DTC Analysis`, `DiagnosticState TypedDict`, `Supervisor & Multi-Agent Routing`?**
-  _High betweenness centrality (0.085) - this node is a cross-community bridge._
-- **Why does `LLMResponse` connect `LLM Router & Cloud Adapters` to `Agent Framework & LangGraph Engine`, `Diagnostic Agent & DTC Analysis`, `MCP Servers & Repair Tools`, `Supervisor & Multi-Agent Routing`?**
-  _High betweenness centrality (0.072) - this node is a cross-community bridge._
-- **Why does `RagRetriever` connect `MCP Servers & Repair Tools` to `Agent Framework & LangGraph Engine`, `Diagnostic Agent & DTC Analysis`, `Supervisor & Multi-Agent Routing`?**
-  _High betweenness centrality (0.068) - this node is a cross-community bridge._
-- **Are the 116 inferred relationships involving `LLMResponse` (e.g. with `GeminiAdapter` and `Google Gemini adapter — thin wrapper around LiteLLM.  Uses the Google AI Studio`) actually correct?**
-  _`LLMResponse` has 116 INFERRED edges - model-reasoned connections that need verification._
-- **Are the 73 inferred relationships involving `RagRetriever` (e.g. with `ToolInterface` and `FastMCP server exposing manual search, diagram search, torque specs, and TSB sea`) actually correct?**
-  _`RagRetriever` has 73 INFERRED edges - model-reasoned connections that need verification._
-- **Are the 66 inferred relationships involving `DiagnosticAgent` (e.g. with `AgentInterface` and `DiagnosticState`) actually correct?**
-  _`DiagnosticAgent` has 66 INFERRED edges - model-reasoned connections that need verification._
-- **Are the 78 inferred relationships involving `DiagnosticState` (e.g. with `DiagnosticAgent` and `Diagnostic agent — root-cause analysis from DTCs, sensors, and KG patterns.  Pip`) actually correct?**
-  _`DiagnosticState` has 78 INFERRED edges - model-reasoned connections that need verification._
+- **Why does `DiagnosticState` connect `Community 1` to `Community 0`, `Community 4`, `Community 6`, `Community 7`, `Community 9`, `Community 10`, `Community 13`?**
+  _High betweenness centrality (0.090) - this node is a cross-community bridge._
+- **Why does `DiagnosticAgent` connect `Community 0` to `Community 1`, `Community 4`, `Community 6`, `Community 10`, `Community 14`, `Community 19`?**
+  _High betweenness centrality (0.071) - this node is a cross-community bridge._
+- **Why does `AsyncAGEClient` connect `Community 2` to `Community 3`?**
+  _High betweenness centrality (0.056) - this node is a cross-community bridge._
+- **Are the 127 inferred relationships involving `LLMResponse` (e.g. with `GeminiAdapter` and `Google Gemini adapter — thin wrapper around LiteLLM.  Uses the Google AI Studio`) actually correct?**
+  _`LLMResponse` has 127 INFERRED edges - model-reasoned connections that need verification._
+- **Are the 125 inferred relationships involving `DiagnosticState` (e.g. with `DiagnosticAgent` and `Diagnostic agent — root-cause analysis from DTCs, sensors, and KG patterns.  Pip`) actually correct?**
+  _`DiagnosticState` has 125 INFERRED edges - model-reasoned connections that need verification._
+- **Are the 101 inferred relationships involving `DiagnosticAgent` (e.g. with `AgentInterface` and `DiagnosticState`) actually correct?**
+  _`DiagnosticAgent` has 101 INFERRED edges - model-reasoned connections that need verification._
+- **Are the 77 inferred relationships involving `RagRetriever` (e.g. with `PDF-to-Qdrant ingestion pipeline for AutoDiag vehicle manuals.  Public surface::` and `Build the tool registry populated with MCP-server-backed callables.      Returns`) actually correct?**
+  _`RagRetriever` has 77 INFERRED edges - model-reasoned connections that need verification._

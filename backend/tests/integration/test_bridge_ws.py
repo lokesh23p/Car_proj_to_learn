@@ -199,6 +199,187 @@ class TestWebSocketBridge:
                 assert r["id"] == i
                 assert r["result"]["status"] == "ok"
 
+    def test_start_repair_workflow_reopens_existing_steps(self, client: TestClient) -> None:
+        session_id = "sess-repair-reopen"
+        bridge_mod.SESSION_STORE.clear()
+        bridge_mod.set_engine(None)
+        bridge_mod.get_session(session_id)["diagnostic_state"] = {
+            "session_id": session_id,
+            "diagnoses": [
+                {
+                    "id": "d-1",
+                    "cause": "Vacuum leak at intake gasket",
+                    "confidence": 0.86,
+                    "affected_part_uids": ["PWR.ENG.INTAKE.GASKET.BANK1"],
+                    "root_cause_part_uid": "PWR.ENG.INTAKE.GASKET.BANK1",
+                }
+            ],
+            "dtc_codes": [{"code": "P0171"}],
+            "repair_steps": [
+                {
+                    "index": 1,
+                    "instruction": "Smoke test intake system.",
+                    "tools": ["smoke machine"],
+                    "torque_nm": None,
+                    "warning": None,
+                    "estimated_minutes": 10,
+                    "part_uids": ["PWR.ENG.INTAKE.GASKET.BANK1"],
+                    "3d_action": "focus",
+                    "outcome": None,
+                }
+            ],
+            "pending_commands": [],
+            "messages": [],
+            "audit_log": [],
+            "feedback_history": [],
+            "next_agent": "END",
+        }
+
+        try:
+            with client.websocket_connect("/ws") as ws:
+                ws.send_text(json.dumps({
+                    "jsonrpc": "2.0",
+                    "method": "start_repair_workflow",
+                    "params": {"session_id": session_id, "diagnosis_id": "d-1"},
+                    "id": "start-reopen-1",
+                }))
+
+                saw_workflow = False
+                response: dict | None = None
+                for _ in range(30):
+                    msg = ws.receive_json()
+                    if msg.get("method") == "start_workflow":
+                        saw_workflow = True
+                        continue
+                    if msg.get("id") == "start-reopen-1":
+                        response = msg
+                        if saw_workflow:
+                            break
+                assert saw_workflow, "expected start_workflow push event"
+                assert response is not None, "expected JSON-RPC response"
+                result = response["result"]
+                assert result["started"] is True
+                assert result["reused_existing"] is True
+                assert result["step_count"] == 1
+                assert result["sequence_id"] == "air_filter_replacement"
+        finally:
+            bridge_mod.SESSION_STORE.clear()
+            bridge_mod.set_engine(None)
+
+    def test_start_repair_workflow_generates_steps_when_missing(self, client: TestClient) -> None:
+        class FakeEngine:
+            async def ainvoke(self, state: dict, config: object | None = None) -> dict:
+                assert state.get("next_agent") == "troubleshoot"
+                state.setdefault("messages", []).append(
+                    {"role": "assistant", "content": "Starting guided repair workflow."}
+                )
+                state["repair_steps"] = [
+                    {
+                        "index": 1,
+                        "instruction": "Inspect gasket for leaks.",
+                        "tools": ["flashlight"],
+                        "torque_nm": None,
+                        "warning": None,
+                        "estimated_minutes": 6,
+                        "part_uids": ["PWR.ENG.INTAKE.GASKET.BANK1"],
+                        "3d_action": "focus",
+                        "outcome": None,
+                    }
+                ]
+                state["next_agent"] = "END"
+                state.setdefault("pending_commands", [])
+                return state
+
+        session_id = "sess-repair-generate"
+        bridge_mod.SESSION_STORE.clear()
+        bridge_mod.set_engine(FakeEngine())
+        bridge_mod.get_session(session_id)["diagnostic_state"] = {
+            "session_id": session_id,
+            "diagnoses": [
+                {
+                    "id": "d-1",
+                    "cause": "Vacuum leak at intake gasket",
+                    "confidence": 0.86,
+                    "affected_part_uids": ["PWR.ENG.INTAKE.GASKET.BANK1"],
+                    "root_cause_part_uid": "PWR.ENG.INTAKE.GASKET.BANK1",
+                }
+            ],
+            "dtc_codes": [{"code": "P0171"}],
+            "repair_steps": [],
+            "pending_commands": [],
+            "messages": [],
+            "audit_log": [],
+            "feedback_history": [],
+            "next_agent": "END",
+        }
+
+        try:
+            with client.websocket_connect("/ws") as ws:
+                ws.send_text(json.dumps({
+                    "jsonrpc": "2.0",
+                    "method": "start_repair_workflow",
+                    "params": {"session_id": session_id, "diagnosis_id": "d-1"},
+                    "id": "start-generate-1",
+                }))
+
+                saw_workflow = False
+                response: dict | None = None
+                for _ in range(40):
+                    msg = ws.receive_json()
+                    if msg.get("method") == "start_workflow":
+                        saw_workflow = True
+                        continue
+                    if msg.get("id") == "start-generate-1":
+                        response = msg
+                        if saw_workflow:
+                            break
+                assert saw_workflow, "expected generated start_workflow event"
+                assert response is not None, "expected JSON-RPC response"
+                result = response["result"]
+                assert result["started"] is True
+                assert result["reused_existing"] is False
+                assert result["step_count"] == 1
+                assert result["sequence_id"] == "air_filter_replacement"
+        finally:
+            bridge_mod.SESSION_STORE.clear()
+            bridge_mod.set_engine(None)
+
+    def test_start_repair_workflow_unknown_diagnosis_is_safe(self, client: TestClient) -> None:
+        session_id = "sess-repair-invalid"
+        bridge_mod.SESSION_STORE.clear()
+        bridge_mod.set_engine(None)
+        bridge_mod.get_session(session_id)["diagnostic_state"] = {
+            "session_id": session_id,
+            "diagnoses": [
+                {"id": "d-known", "cause": "Known diagnosis", "confidence": 0.8}
+            ],
+            "repair_steps": [],
+            "pending_commands": [],
+            "messages": [],
+            "audit_log": [],
+            "feedback_history": [],
+            "next_agent": "END",
+        }
+
+        try:
+            with client.websocket_connect("/ws") as ws:
+                ws.send_text(json.dumps({
+                    "jsonrpc": "2.0",
+                    "method": "start_repair_workflow",
+                    "params": {"session_id": session_id, "diagnosis_id": "d-missing"},
+                    "id": "start-invalid-1",
+                }))
+                response = self._recv_response(ws, "start-invalid-1")
+        finally:
+            bridge_mod.SESSION_STORE.clear()
+            bridge_mod.set_engine(None)
+
+        result = response["result"]
+        assert result["started"] is False
+        assert result["reused_existing"] is False
+        assert result["step_count"] == 0
+        assert result["error"]["code"] == "invalid_params"
+
 
 class TestWebSocketErrors:
     def test_invalid_json_returns_parse_error(self, client: TestClient) -> None:

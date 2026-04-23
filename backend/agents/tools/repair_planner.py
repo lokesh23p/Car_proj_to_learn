@@ -167,12 +167,16 @@ def _hit(
     part_uid: str,
 ) -> dict[str, Any]:
     key, seq = match
+    est = seq.get("estimated_minutes")
+    if est is None:
+        est = seq.get("estimated_time_min")
+    tools = list(seq.get("required_tools") or seq.get("tools_required") or [])
     return {
         "ok": True,
         "sequence_key": key,
         "title": seq.get("title", key),
-        "estimated_minutes": seq.get("estimated_minutes"),
-        "required_tools": list(seq.get("required_tools") or []),
+        "estimated_minutes": est,
+        "required_tools": tools,
         "steps": [dict(step) for step in (seq.get("steps") or [])],
         "match_type": match_type,
         "target_part_uid": part_uid,

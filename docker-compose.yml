@@ -1,0 +1,61 @@
+services:
+
+  age-postgres:
+    image: apache/age:latest
+    environment:
+      POSTGRES_USER: autodiag
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-autodiag_pw}
+      POSTGRES_DB: autodiag
+    ports:
+      - "5432:5432"
+    volumes:
+      - age_data:/var/lib/postgresql/data
+    healthcheck:
+      # First check: postgres is accepting connections.
+      # Second check: AGE extension is loaded and graph catalog is accessible.
+      # The second check passes only after `make init-kg` has run.
+      test:
+        - "CMD-SHELL"
+        - >
+          pg_isready -U autodiag -d autodiag &&
+          psql -U autodiag -d autodiag
+          -c 'SELECT 1 FROM ag_catalog.ag_graph LIMIT 1'
+          > /dev/null 2>&1
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    ports:
+      - "6333:6333"
+      - "6334:6334"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    restart: unless-stopped
+
+  nats:
+    image: nats:latest
+    command: ["-js", "-m", "8222"]
+    ports:
+      - "4222:4222"
+      - "8222:8222"
+    volumes:
+      - nats_data:/data
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:latest
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    restart: unless-stopped
+
+volumes:
+  age_data:
+  qdrant_data:
+  nats_data:
+  ollama_data:

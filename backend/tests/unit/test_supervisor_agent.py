@@ -112,6 +112,15 @@ class TestRouting:
         result = await agent.execute(state)
         assert result["next_agent"] == "sensor"
 
+    @pytest.mark.asyncio
+    async def test_preserved_scan_route_bypasses_llm(self) -> None:
+        llm = _llm_returning("knowledge")
+        agent = SupervisorAgent(llm=llm)
+        state = _make_state("scan request from bridge", next_agent="scan")
+        result = await agent.execute(state)
+        assert result["next_agent"] == "scan"
+        llm.complete.assert_not_awaited()
+
 
 # ── fallback behavior ────────────────────────────────────────────────
 

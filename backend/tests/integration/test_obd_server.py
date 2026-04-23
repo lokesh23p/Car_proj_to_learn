@@ -6,7 +6,7 @@ exercises the full FastMCP registration, dispatch, and serialization
 path while staying fast and deterministic.
 
 The simulator emits canned responses for a 2020 Toyota Corolla with
-three stored DTCs (P0301, P0303, P0171), one pending DTC (P0303), VIN
+three stored DTCs (P0101, P0230, P0520), one pending DTC (P0230), VIN
 ``JTDKN3DU5A0000001``, and a small set of live PIDs.
 """
 from __future__ import annotations
@@ -79,11 +79,11 @@ async def test_read_dtcs_merges_stored_and_pending(server) -> None:
     assert all(set(d.keys()) == {"code", "status"} for d in dtcs)
     codes = {d["code"]: d["status"] for d in dtcs}
     # All three stored codes present, marked stored
-    assert codes["P0301"] == "stored"
-    assert codes["P0303"] == "stored"
-    assert codes["P0171"] == "stored"
-    # P0303 is also in pending — must be deduped to a single "stored" entry
-    assert sum(1 for d in dtcs if d["code"] == "P0303") == 1
+    assert codes["P0101"] == "stored"
+    assert codes["P0230"] == "stored"
+    assert codes["P0520"] == "stored"
+    # P0230 is also in pending — must be deduped to a single "stored" entry
+    assert sum(1 for d in dtcs if d["code"] == "P0230") == 1
 
 
 async def test_read_pid_returns_labelled_dict(server) -> None:
@@ -110,10 +110,10 @@ async def test_read_pid_unknown_returns_null_value(server) -> None:
 
 
 async def test_read_freeze_frame_returns_snapshot(server) -> None:
-    frame = await _call("read_freeze_frame", {"dtc_code": "P0301"})
-    assert frame["dtc_code"] == "P0301"
+    frame = await _call("read_freeze_frame", {"dtc_code": "P0101"})
+    assert frame["dtc_code"] == "P0101"
     assert frame["frame"] == 0
-    assert frame["freeze_dtc"] == "P0301"
+    assert frame["freeze_dtc"] == "P0101"
     assert frame["rpm"] == pytest.approx(750.0)
     assert frame["coolant_temp"] == pytest.approx(92.0)
     assert frame["intake_air_temp"] == pytest.approx(35.0)
@@ -152,7 +152,7 @@ async def test_audit_trail_captures_handshake(server) -> None:
 
 async def test_audit_trail_records_freeze_frame_subcommands(server) -> None:
     obd_server.AUDIT_TRAIL.clear()
-    await _call("read_freeze_frame", {"dtc_code": "P0301"})
+    await _call("read_freeze_frame", {"dtc_code": "P0101"})
     cmds = [e["cmd"] for e in obd_server.AUDIT_TRAIL]
     # Mode 02 PID 02 (freeze DTC) and at least the four sensor PIDs
     assert "020200" in cmds

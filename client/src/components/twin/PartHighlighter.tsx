@@ -13,14 +13,18 @@ import {
 
 /** Subtle constant glow for the click-selected part (no pulse). */
 const SELECT_EMISSIVE_HEX = "#ffffff";
-const SELECT_EMISSIVE_INTENSITY = 0.35;
+const SELECT_EMISSIVE_INTENSITY = 0.90;
 
 interface SwapState {
-  /** Material we cloned + assigned for the highlight effect. */
   highlightMaterial: THREE.MeshStandardMaterial;
-  /** The original mesh material we replaced (single, not array). */
   savedOriginal: THREE.Material | THREE.Material[];
   severity: HighlightSeverity;
+  pulseSpeed: number;
+  childSwaps: Array<{
+    mesh: THREE.Mesh;
+    highlightMaterial: THREE.MeshStandardMaterial;
+    savedOriginal: THREE.Material | THREE.Material[];
+  }>;
 }
 
 interface SelectionState {
@@ -74,6 +78,7 @@ export function PartHighlighter() {
   useFrame(({ clock }) => {
     const { partRegistry, highlights, selectedPartUid } = useSceneStore.getState();
     const swapped = swappedRef.current;
+    const t = clock.getElapsedTime();
 
     // ── 1. Apply / refresh swaps for active highlights ────────────
     for (const [uid, hl] of highlights) {
@@ -81,33 +86,57 @@ export function PartHighlighter() {
       if (!part) continue;
       const mesh = part.meshRef as THREE.Mesh;
 
+      // meshRef may be an Object3D group (glTF parent node) with no .material.
+      const meshIsMesh = mesh instanceof THREE.Mesh;
+
       let state = swapped.get(uid);
-      if (!state || state.severity !== hl.severity) {
+      if (!state || state.severity !== hl.severity || state.pulseSpeed !== hl.pulseSpeed) {
         // First time, or severity changed → rebuild highlight material.
         if (state) {
-          // restore previous before rebuilding so savedOriginal stays correct
-          mesh.material = state.savedOriginal;
+          if (meshIsMesh) mesh.material = state.savedOriginal;
+          for (const cs of state.childSwaps) {
+            cs.mesh.material = cs.savedOriginal;
+            cs.highlightMaterial.dispose();
+          }
         }
         const highlightMaterial = makeHighlightMaterial(hl.severity);
-        const savedOriginal = mesh.material;
-        mesh.material = highlightMaterial;
-        state = { highlightMaterial, savedOriginal, severity: hl.severity };
+        const savedOriginal = meshIsMesh ? mesh.material : ([] as THREE.Material[]);
+        if (meshIsMesh) mesh.material = highlightMaterial;
+
+        const childSwaps: SwapState["childSwaps"] = [];
+        for (const child of part.childMeshRefs ?? []) {
+          const childHl = makeHighlightMaterial(hl.severity);
+          childSwaps.push({ mesh: child, highlightMaterial: childHl, savedOriginal: child.material });
+          child.material = childHl;
+        }
+        state = {
+          highlightMaterial,
+          savedOriginal,
+          severity: hl.severity,
+          pulseSpeed: hl.pulseSpeed,
+          childSwaps,
+        };
         swapped.set(uid, state);
       }
 
       const speed = hl.pulseSpeed || 1.0;
-      const t = clock.getElapsedTime();
       const pulse = 0.3 + 0.7 * (Math.sin(t * speed * Math.PI) * 0.5 + 0.5);
       state.highlightMaterial.emissiveIntensity = pulse;
+      for (const cs of state.childSwaps) {
+        cs.highlightMaterial.emissiveIntensity = pulse;
+      }
     }
 
     // ── 2. Restore meshes whose highlight was removed ─────────────
     for (const [uid, state] of Array.from(swapped.entries())) {
       if (highlights.has(uid)) continue;
       const part = partRegistry.get(uid);
-      if (part) {
-        const mesh = part.meshRef as THREE.Mesh;
-        mesh.material = state.savedOriginal;
+      if (part && part.meshRef instanceof THREE.Mesh) {
+        (part.meshRef as THREE.Mesh).material = state.savedOriginal;
+      }
+      for (const cs of state.childSwaps) {
+        cs.mesh.material = cs.savedOriginal;
+        cs.highlightMaterial.dispose();
       }
       state.highlightMaterial.dispose();
       swapped.delete(uid);
@@ -152,8 +181,12 @@ export function PartHighlighter() {
       const { partRegistry } = useSceneStore.getState();
       for (const [uid, state] of swapped) {
         const part = partRegistry.get(uid);
-        if (part) {
+        if (part && part.meshRef instanceof THREE.Mesh) {
           (part.meshRef as THREE.Mesh).material = state.savedOriginal;
+        }
+        for (const cs of state.childSwaps) {
+          cs.mesh.material = cs.savedOriginal;
+          cs.highlightMaterial.dispose();
         }
         state.highlightMaterial.dispose();
       }

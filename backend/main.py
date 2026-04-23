@@ -23,9 +23,13 @@ from backend.core.bridge import (
     inject_simulator_fault,
     reset_simulator_fault,
     get_simulator_status,
+    get_simulator_dtc_catalog,
+    replace_simulator_dtc_selection,
+    toggle_simulator_dtc,
     get_simulator,
     get_reader_status,
     set_engine,
+    set_age_client,
     set_vin_reader,
     set_dtc_reader,
     set_pid_reader,
@@ -46,6 +50,19 @@ ALLOWED_ORIGINS = [
     "http://localhost:3000",     # Next.js dev
     "tauri://localhost",         # Tauri prod webview
 ]
+
+
+def _kg_bypass_enabled() -> bool:
+    """Return True when knowledge-graph writes are explicitly disabled."""
+    return (
+        os.getenv(
+            "AUTODIAG_BYPASS_KNOWLEDGE_GRAPH",
+            os.getenv("AUTODIAG_DISABLE_KNOWLEDGE_GRAPH", "0"),
+        )
+        .strip()
+        .lower()
+        in {"1", "true", "yes", "on"}
+    )
 
 
 @asynccontextmanager
@@ -80,6 +97,35 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         set_engine(engine)
         logger.info("LangGraph engine installed into bridge")
 
+    # ── Apache AGE client injection (fail-soft) ─────────────────────────────
+    _age_client_instance = None
+    if _kg_bypass_enabled():
+        logger.info(
+            "Knowledge graph bypass enabled "
+            "(AUTODIAG_BYPASS_KNOWLEDGE_GRAPH=1); skipping AGE client startup",
+        )
+        set_age_client(None, None)
+    else:
+        _db_dsn = os.getenv(
+            "DATABASE_URL",
+            "postgresql://autodiag:autodiag@localhost:5432/autodiag",
+        )
+        try:
+            from backend.knowledge_graph.age_client import AsyncAGEClient
+            from backend.knowledge_graph.bayesian_updater import BayesianKGUpdater
+
+            _age_client_instance = AsyncAGEClient(dsn=_db_dsn)
+            await _age_client_instance.open()
+            set_age_client(_age_client_instance, BayesianKGUpdater(_age_client_instance))
+            logger.info("Apache AGE client connected (%s)", _db_dsn.split("@")[-1])
+        except Exception as exc:  # noqa: BLE001 — fail-soft: bridge runs without KG writes
+            logger.warning(
+                "AGE client init failed; feedback will not update KG. error=%s: %s",
+                type(exc).__name__,
+                exc,
+            )
+            set_age_client(None, None)
+
     # ── Bridge VIN/DTC/PID reader injection (simulator-first dev) ──────────
     #
     # bridge.py supports injectable readers, but they must be installed at
@@ -93,47 +139,14 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     }
     if use_sim:
         sim = get_simulator()
+        sim.reset_active_dtcs()
 
         def _vin_reader() -> str:
             return sim.read_vin()
 
         def _dtc_reader() -> list[dict]:
             # Read-only safety: Mode 03/07 only (no clears, no UDS writes).
-            stored = sim.read_dtcs()
-            pending = sim.read_pending_dtcs()
-
-            desc = {
-                "P0301": "Cylinder 1 Misfire",
-                "P0303": "Cylinder 3 Misfire",
-                "P0171": "System Too Lean (Bank 1)",
-            }
-            out: list[dict] = []
-            seen: set[str] = set()
-            for code in stored:
-                out.append(
-                    {
-                        "code": code,
-                        "description": desc.get(code, ""),
-                        "severity": "warning",
-                        "pending": False,
-                        "permanent": False,
-                    }
-                )
-                seen.add(code)
-            for code in pending:
-                if code in seen:
-                    continue
-                out.append(
-                    {
-                        "code": code,
-                        "description": desc.get(code, ""),
-                        "severity": "warning",
-                        "pending": True,
-                        "permanent": False,
-                    }
-                )
-                seen.add(code)
-            return out
+            return sim.get_active_dtc_records()
 
         def _pid_reader() -> list[dict]:
             import math
@@ -193,6 +206,10 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     set_vin_reader(None)
     set_dtc_reader(None)
     set_pid_reader(None)
+    set_age_client(None, None)
+    if _age_client_instance is not None:
+        await _age_client_instance.close()
+        logger.info("Apache AGE client closed")
 
 
 app = FastAPI(
@@ -229,6 +246,21 @@ class FaultRequest(BaseModel):
     fault_name: str
 
 
+class DtcSelectionItem(BaseModel):
+    code: str
+    statuses: list[str]
+
+
+class DtcSelectionRequest(BaseModel):
+    selection: list[DtcSelectionItem]
+
+
+class DtcToggleRequest(BaseModel):
+    code: str
+    status: str
+    enabled: bool
+
+
 ALLOWED_FAULTS = frozenset({"overheat", "misfire", "lean", "reset"})
 
 
@@ -263,6 +295,64 @@ async def debug_inject_fault(req: FaultRequest) -> dict[str, str]:
 async def debug_simulator_status() -> dict[str, object]:
     """Return the current simulator state (active fault, etc.)."""
     return get_simulator_status()
+
+
+@app.get("/debug/dtc_catalog")
+async def debug_dtc_catalog() -> dict[str, object]:
+    """Return simulator DTC catalog + active stored/pending selections."""
+    return {
+        "simulator": True,
+        **get_simulator_dtc_catalog(),
+    }
+
+
+@app.post("/debug/dtc_selection")
+async def debug_set_dtc_selection(req: DtcSelectionRequest) -> dict[str, object]:
+    """Replace active simulator DTC selection from a multi-select payload."""
+    from fastapi import HTTPException
+
+    stored: list[str] = []
+    pending: list[str] = []
+
+    for item in req.selection:
+        code = item.code.strip().upper()
+        statuses = {s.strip().lower() for s in item.statuses}
+        if not statuses:
+            continue
+        bad = statuses - {"stored", "pending"}
+        if bad:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Invalid statuses for {code}: {sorted(bad)}",
+            )
+        if "stored" in statuses:
+            stored.append(code)
+        if "pending" in statuses:
+            pending.append(code)
+
+    try:
+        payload = replace_simulator_dtc_selection(stored, pending)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    return {"status": "ok", "simulator": True, **payload}
+
+
+@app.post("/debug/dtc_toggle")
+async def debug_toggle_dtc(req: DtcToggleRequest) -> dict[str, object]:
+    """Toggle one DTC ON/OFF in stored/pending for quick debug workflows."""
+    from fastapi import HTTPException
+
+    try:
+        payload = toggle_simulator_dtc(
+            code=req.code,
+            status=req.status,
+            enabled=req.enabled,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    return {"status": "ok", "simulator": True, **payload}
 
 
 @app.get("/debug/bridge_status")

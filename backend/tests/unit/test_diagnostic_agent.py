@@ -278,6 +278,50 @@ class TestConfidenceGate:
             methods = [c["method"] for c in (result.get("pending_commands") or [])]
             assert expected_command in methods
 
+    @pytest.mark.asyncio
+    async def test_human_gate_emits_ui_ready_confirmation_payload(
+        self, resolver: DtcResolver
+    ) -> None:
+        agent = DiagnosticAgent(
+            llm=_llm_returning_json(
+                {
+                    "diagnoses": [
+                        {
+                            "cause": "Intake manifold gasket leak",
+                            "confidence": 0.75,
+                            "evidence": ["P0171"],
+                            "affected_part_uids": ["PWR.ENG.INTAKE.GASKET.BANK1"],
+                            "severity": "warning",
+                            "recommended_action": "Run smoke test around intake manifold.",
+                            "alternatives": [
+                                {
+                                    "label": "Vacuum hose split",
+                                    "partUid": "PWR.ENG.INTAKE.HOSE.VAC",
+                                    "confidence": 0.61,
+                                    "description": "Possible leak at vacuum hose junction.",
+                                }
+                            ],
+                        }
+                    ]
+                }
+            ),
+            tools={"dtc_resolver": resolver},
+        )
+        state = _state_with_dtcs("P0171")
+        result = await agent.execute(state)
+        assert result["next_agent"] == "waiting_human"
+
+        req = next(
+            c for c in (result.get("pending_commands") or [])
+            if c.get("method") == "request_confirmation"
+        )
+        params = req.get("params") or {}
+        assert isinstance(params.get("request_id"), str) and params["request_id"]
+        assert isinstance(params.get("question"), str) and params["question"]
+        alternatives = params.get("alternatives")
+        assert isinstance(alternatives, list) and len(alternatives) >= 1
+        assert alternatives[0]["label"]
+
 
 # ── audit + state hygiene ────────────────────────────────────────────
 
@@ -517,3 +561,88 @@ class TestParseDiagnosesTolerance:
         assert len(parsed) == 1
         assert parsed[0]["summary"] == "Spark plug fouled"
         assert parsed[0]["recommended_action"] == "Replace spark plug"
+
+    def test_parses_alternatives_from_llm(self) -> None:
+        agent = DiagnosticAgent()
+        parsed = agent._parse_diagnoses(
+            json.dumps(
+                {
+                    "diagnoses": [
+                        {
+                            "cause": "Spark plug fouled",
+                            "confidence": 0.81,
+                            "evidence": ["P0301"],
+                            "affected_part_uids": ["PWR.ENG.IGN.CYLHEAD.SPARKPLUG.CYL1"],
+                            "severity": "warning",
+                            "recommended_action": "Replace spark plug",
+                            "alternatives": [
+                                {
+                                    "label": "Coil pack failure",
+                                    "partUid": "PWR.ENG.IGN.CYLHEAD.COIL.CYL1",
+                                    "confidence": 0.45,
+                                    "description": "Coil pack may be intermittently failing",
+                                },
+                                {
+                                    "label": "Injector clog",
+                                    "partUid": "PWR.ENG.FUEL.INJ.CYL1",
+                                    "confidence": 0.30,
+                                },
+                            ],
+                        }
+                    ]
+                }
+            )
+        )
+        assert len(parsed) == 1
+        alts = parsed[0]["alternatives"]
+        assert len(alts) == 2
+        assert alts[0]["label"] == "Coil pack failure"
+        assert alts[0]["partUid"] == "PWR.ENG.IGN.CYLHEAD.COIL.CYL1"
+        assert alts[0]["confidence"] == pytest.approx(0.45, abs=1e-6)
+        assert alts[1]["partUid"] == "PWR.ENG.FUEL.INJ.CYL1"
+
+    def test_alternatives_empty_when_llm_omits_field(self) -> None:
+        agent = DiagnosticAgent()
+        parsed = agent._parse_diagnoses(
+            json.dumps(
+                {
+                    "diagnoses": [
+                        {
+                            "cause": "Spark plug fouled",
+                            "confidence": 0.7,
+                            "affected_part_uids": [],
+                            "severity": "warning",
+                            "recommended_action": "",
+                        }
+                    ]
+                }
+            )
+        )
+        assert parsed[0]["alternatives"] == []
+
+    def test_alternatives_filters_invalid_entries(self) -> None:
+        agent = DiagnosticAgent()
+        parsed = agent._parse_diagnoses(
+            json.dumps(
+                {
+                    "diagnoses": [
+                        {
+                            "cause": "Injector clog",
+                            "confidence": 0.6,
+                            "affected_part_uids": [],
+                            "severity": "info",
+                            "recommended_action": "",
+                            "alternatives": [
+                                "not a dict",
+                                None,
+                                {"confidence": 0.2},  # no label or cause — filtered out
+                                {"label": "Valid alt", "partUid": "X.Y.Z", "confidence": 0.15},
+                            ],
+                        }
+                    ]
+                }
+            )
+        )
+        alts = parsed[0]["alternatives"]
+        assert len(alts) == 1
+        assert alts[0]["label"] == "Valid alt"

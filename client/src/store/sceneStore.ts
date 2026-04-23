@@ -33,6 +33,7 @@ export interface PartEntry {
   materialZone?: string;
   meshRef: THREE.Object3D;
   originalPosition: [number, number, number];
+  childMeshRefs?: THREE.Mesh[];
 }
 
 export interface HighlightEntry {
@@ -182,7 +183,7 @@ export const useSceneStore = create<SceneState>((set, get) => ({
   focusPart: (uid, zoomLevel = 1.0, animate = true) =>
     set({ focusTarget: { partUid: uid, zoomLevel, animate } }),
 
-  resetCamera: () => set((s) => ({ cameraResetNonce: s.cameraResetNonce + 1 })),
+  resetCamera: () => set((s) => ({ cameraResetNonce: s.cameraResetNonce + 1, focusTarget: null })),
 
   setActiveSequence: (sequenceId) => set({ activeSequenceId: sequenceId }),
 
@@ -202,7 +203,7 @@ export const useSceneStore = create<SceneState>((set, get) => ({
       return { explodedStep: next < 1 ? null : next };
     }),
 
-  resetExplode: () => set({ explodedStep: null }),
+  resetExplode: () => set({ explodedStep: null, activeSequenceId: null, animationSettled: true }),
 
   reset: () =>
     set({

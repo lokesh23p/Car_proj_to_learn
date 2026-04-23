@@ -41,6 +41,9 @@ VALID_INTENTS: frozenset[str] = frozenset(
     {"scan", "diagnostic", "troubleshoot", "sensor", "knowledge", "end"}
 )
 DEFAULT_INTENT = "knowledge"
+_PRESEEDED_INTENTS: frozenset[str] = frozenset(
+    {"scan", "diagnostic", "troubleshoot", "sensor", "knowledge"}
+)
 
 
 def _state_based_intent(state: DiagnosticState) -> str:
@@ -112,11 +115,18 @@ class SupervisorAgent(AgentInterface):
         raw_text = ""
         llm_error: str | None = None
 
+        # Bridge handlers can pre-seed next_agent to deterministically jump
+        # into a specialist on the first hop.
+        preseeded = str(state.get("next_agent") or "").strip().lower()
+
         # Rule-based pre-filter: catches high-confidence cases (DTC + action/causal
         # words) without spending an LLM call, and avoids known misclassifications.
         rule_intent = _rule_based_intent(user_message)
 
-        if rule_intent is not None:
+        if preseeded in _PRESEEDED_INTENTS:
+            intent = preseeded
+            logger.info("supervisor honored pre-seeded route: %s", preseeded)
+        elif rule_intent is not None:
             intent = rule_intent
             logger.info("supervisor pre-filter matched intent=%s", intent)
         elif self.llm is None:

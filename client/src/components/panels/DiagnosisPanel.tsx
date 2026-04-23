@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { useSessionStore, type Diagnosis, type DtcSeverity } from "@/store/sessionStore";
 import { useSceneStore, type HighlightSeverity } from "@/store/sceneStore";
 import { sendBridge } from "@/hooks/useBridge";
+import { CorrectionModal } from "./CorrectionModal";
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -58,141 +59,6 @@ function ConfidenceBar({ value }: { value: number }) {
           className={`h-full rounded-full transition-all duration-500 ${barColor}`}
           style={{ width: `${pct}%` }}
         />
-      </div>
-    </div>
-  );
-}
-
-// ── Correction modal ─────────────────────────────────────────────────────────
-
-function CorrectionModal({
-  diagnosis,
-  onClose,
-}: {
-  diagnosis: Diagnosis;
-  onClose: () => void;
-}) {
-  const [selectedAlt, setSelectedAlt] = useState<string>("");
-  const [reason, setReason] = useState("");
-  const [submitted, setSubmitted] = useState(false);
-  const sessionId = useSessionStore((s) => s.sessionId);
-
-  const handleSubmit = () => {
-    if (submitted) return;
-    setSubmitted(true);
-    sendBridge("feedback", {
-      diagnosis_id: diagnosis.id,
-      rating: 1,
-      session_id: sessionId,
-      correction: {
-        alternative: selectedAlt,
-        reason,
-      },
-    }).catch(() => {});
-    setTimeout(onClose, 600);
-  };
-
-  return (
-    /* Scrim */
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
-      onClick={(e) => e.target === e.currentTarget && onClose()}
-    >
-      <div className="w-full max-w-md rounded-xl border border-neutral-700 bg-neutral-900 p-5 shadow-2xl">
-        <h3 className="text-sm font-semibold text-neutral-100">
-          Disagree with diagnosis
-        </h3>
-        <p className="mt-0.5 text-xs text-neutral-500">
-          What do you think is the real cause?
-        </p>
-
-        {/* Alternative selector */}
-        {diagnosis.alternatives.length > 0 && (
-          <div className="mt-4">
-            <label className="mb-1.5 block text-[11px] font-medium text-neutral-400">
-              Select an alternative
-            </label>
-            <div className="flex flex-col gap-1.5">
-              {diagnosis.alternatives.map((alt, i) => {
-                const label = String(alt.label ?? `Alternative ${i + 1}`);
-                const conf = typeof alt.confidence === "number"
-                  ? Math.round((alt.confidence as number) * 100)
-                  : null;
-                return (
-                  <label
-                    key={label}
-                    className={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 transition-colors ${
-                      selectedAlt === label
-                        ? "border-blue-600/50 bg-blue-900/20"
-                        : "border-neutral-700 bg-neutral-800/40 hover:border-neutral-600"
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="alt"
-                      value={label}
-                      checked={selectedAlt === label}
-                      onChange={() => setSelectedAlt(label)}
-                      className="accent-blue-500"
-                    />
-                    <span className="flex-1 text-xs text-neutral-200">{label}</span>
-                    {conf !== null && (
-                      <span className="text-[10px] text-neutral-500">{conf}%</span>
-                    )}
-                  </label>
-                );
-              })}
-              <label
-                className={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 transition-colors ${
-                  selectedAlt === "__other__"
-                    ? "border-blue-600/50 bg-blue-900/20"
-                    : "border-neutral-700 bg-neutral-800/40 hover:border-neutral-600"
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="alt"
-                  value="__other__"
-                  checked={selectedAlt === "__other__"}
-                  onChange={() => setSelectedAlt("__other__")}
-                  className="accent-blue-500"
-                />
-                <span className="text-xs text-neutral-400">Other (describe below)</span>
-              </label>
-            </div>
-          </div>
-        )}
-
-        {/* Free text reason */}
-        <div className="mt-3">
-          <label className="mb-1.5 block text-[11px] font-medium text-neutral-400">
-            Reason <span className="text-neutral-600">(optional)</span>
-          </label>
-          <textarea
-            rows={3}
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            placeholder="Describe your reasoning…"
-            className="w-full resize-none rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-xs text-neutral-200 placeholder-neutral-600 outline-none focus:border-blue-600/60 focus:ring-1 focus:ring-blue-600/20"
-          />
-        </div>
-
-        {/* Actions */}
-        <div className="mt-4 flex justify-end gap-2">
-          <button
-            onClick={onClose}
-            className="rounded-lg border border-neutral-700 px-3 py-1.5 text-xs text-neutral-400 transition-colors hover:bg-neutral-800"
-          >
-            Cancel
-          </button>
-          <button
-            onClick={handleSubmit}
-            disabled={submitted}
-            className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-blue-500 disabled:opacity-50"
-          >
-            {submitted ? "Submitted" : "Submit correction"}
-          </button>
-        </div>
       </div>
     </div>
   );

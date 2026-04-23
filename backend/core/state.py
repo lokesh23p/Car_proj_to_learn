@@ -11,10 +11,12 @@ from typing import Any, Literal, TypedDict
 Severity = Literal["info", "warning", "critical"]
 NextAgent = Literal[
     "supervisor",
+    "scan",
     "diagnostic",
     "troubleshoot",
     "sensor",
     "knowledge",
+    "waiting_human",
     "END",
 ]
 
@@ -136,6 +138,12 @@ class DiagnosticState(TypedDict, total=False):
     # LangGraph tracks it through the channel state between nodes.
     pending_commands: list[dict[str, Any]]
 
+    # ── episodic KG trace linkage (bridge-managed) ───────────────
+    # Maps diagnosis_id → {trace_id, primary_dtc, root_cause_part_uid, dtc_codes}.
+    # Written by bridge._maybe_write_traces() after each engine invoke.
+    # Used by handle_feedback to look up the trace for Bayesian updates.
+    diagnosis_traces: dict[str, dict[str, Any]]
+
 
 def empty_state(session_id: str) -> DiagnosticState:
     """Build a fresh DiagnosticState with required fields populated.
@@ -161,4 +169,5 @@ def empty_state(session_id: str) -> DiagnosticState:
         iteration=0,
         audit_log=[],
         pending_commands=[],
+        diagnosis_traces={},
     )

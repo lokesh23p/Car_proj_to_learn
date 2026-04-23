@@ -1,466 +1,1379 @@
 {
-  "$schema": "https://autodiag.dev/schemas/disassembly-sequences.v2.json",
   "schema_version": 2,
   "asset_id": "generic_dev_vehicle",
   "sequences": {
     "spark_plug_cyl1": {
       "title": "Replace Spark Plug — Cylinder 1",
-      "related_dtcs": ["P0301", "P0351"],
-      "estimated_time_min": 20,
-      "difficulty": "beginner",
-      "tools_required": ["10mm socket", "16mm spark plug socket", "torque wrench", "ratchet"],
+      "estimated_minutes": 20,
+      "required_tools": [
+        "10mm socket",
+        "16mm spark plug socket",
+        "torque wrench",
+        "ratchet"
+      ],
       "steps": [
         {
           "index": 1,
-          "part_uids": ["BDY.EXT.PNL.BONNET"],
-          "action": "open",
-          "instruction": "Open the bonnet (hood) and prop securely with the support rod.",
-          "removal_axis": [0, 1, 0],
-          "explosion_distance": 0.4,
-          "tools": [],
-          "torque_nm": null,
-          "warning": null,
-          "estimated_minutes": 1,
-          "camera_hint": { "zoom_level": 0.8, "focus_part": "BDY.EXT.PNL.BONNET" }
+          "instruction": "Open the bonnet and secure the prop rod.",
+          "part_uids": [
+            "BDY.EXT.PNL.BONNET"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
         },
         {
           "index": 2,
-          "part_uids": ["PWR.ENG.CYLHD.COVER"],
-          "action": "remove",
-          "instruction": "Remove the 8× 10mm bolts securing the valve cover. Lift the valve cover straight up and set aside.",
-          "removal_axis": [0, 1, 0],
+          "instruction": "Remove the valve cover fasteners, then lift the cylinder head cover straight up.",
+          "part_uids": [
+            "PWR.ENG.CYLHD.COVER"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
           "explosion_distance": 0.5,
-          "tools": ["10mm socket", "ratchet"],
-          "torque_nm": null,
-          "warning": "Ensure engine is cold. Hot coolant or oil can cause burns.",
-          "estimated_minutes": 5,
-          "camera_hint": { "zoom_level": 1.5, "focus_part": "PWR.ENG.CYLHD.COVER" }
+          "tools": [
+            "10mm socket",
+            "ratchet"
+          ],
+          "warning": "Work on a cold engine to avoid burns."
         },
         {
           "index": 3,
-          "part_uids": ["PWR.ENG.IGN.SPARKPLUG.CYL1"],
-          "action": "remove",
-          "instruction": "Use the 16mm spark plug socket to remove the Cylinder 1 spark plug. Turn counter-clockwise until free. Inspect tip for fouling or gap wear.",
-          "removal_axis": [0, 1, 0],
+          "instruction": "Remove cylinder 1 spark plug with a 16mm spark plug socket; inspect the electrode.",
+          "part_uids": [
+            "PWR.ENG.IGN.SPARKPLUG.CYL1"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
           "explosion_distance": 0.3,
-          "tools": ["16mm spark plug socket", "ratchet"],
-          "torque_nm": null,
-          "warning": null,
-          "estimated_minutes": 3,
-          "camera_hint": { "zoom_level": 2.5, "focus_part": "PWR.ENG.IGN.SPARKPLUG.CYL1" }
+          "tools": [
+            "16mm spark plug socket",
+            "ratchet"
+          ]
         },
         {
           "index": 4,
-          "part_uids": ["PWR.ENG.IGN.SPARKPLUG.CYL1"],
-          "action": "install",
-          "instruction": "Hand-thread the new spark plug in to avoid cross-threading. Torque to 25 Nm.",
-          "removal_axis": [0, 1, 0],
+          "instruction": "Hand-thread the new plug, then torque to 25 Nm.",
+          "part_uids": [
+            "PWR.ENG.IGN.SPARKPLUG.CYL1"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
           "explosion_distance": -0.3,
-          "tools": ["16mm spark plug socket", "torque wrench"],
-          "torque_nm": 25,
-          "warning": null,
-          "estimated_minutes": 3,
-          "camera_hint": { "zoom_level": 2.5, "focus_part": "PWR.ENG.IGN.SPARKPLUG.CYL1" }
-        },
-        {
-          "index": 5,
-          "part_uids": ["PWR.ENG.CYLHD.COVER"],
-          "action": "install",
-          "instruction": "Reseat the valve cover gasket. Lower the valve cover and torque bolts to 10 Nm in a cross pattern.",
-          "removal_axis": [0, 1, 0],
-          "explosion_distance": -0.5,
-          "tools": ["10mm socket", "torque wrench"],
-          "torque_nm": 10,
-          "warning": null,
-          "estimated_minutes": 5,
-          "camera_hint": { "zoom_level": 1.5, "focus_part": "PWR.ENG.CYLHD.COVER" }
-        },
-        {
-          "index": 6,
-          "part_uids": ["BDY.EXT.PNL.BONNET"],
-          "action": "close",
-          "instruction": "Close the bonnet and confirm it latches securely.",
-          "removal_axis": [0, 1, 0],
-          "explosion_distance": -0.4,
-          "tools": [],
-          "torque_nm": null,
-          "warning": null,
-          "estimated_minutes": 1,
-          "camera_hint": { "zoom_level": 0.8, "focus_part": "BDY.EXT.PNL.BONNET" }
+          "tools": [
+            "16mm spark plug socket",
+            "torque wrench"
+          ],
+          "torque_nm": 25
         }
       ]
     },
     "spark_plug_cyl2": {
       "title": "Replace Spark Plug — Cylinder 2",
-      "related_dtcs": ["P0302", "P0352"],
-      "estimated_time_min": 20,
-      "difficulty": "beginner",
-      "tools_required": ["10mm socket", "16mm spark plug socket", "torque wrench", "ratchet"],
+      "estimated_minutes": 20,
+      "required_tools": [
+        "10mm socket",
+        "16mm spark plug socket",
+        "torque wrench",
+        "ratchet"
+      ],
       "steps": [
         {
           "index": 1,
-          "part_uids": ["BDY.EXT.PNL.BONNET"],
-          "action": "open",
-          "instruction": "Open the bonnet and prop securely.",
-          "removal_axis": [0, 1, 0],
-          "explosion_distance": 0.4,
-          "tools": [],
-          "torque_nm": null,
-          "warning": null,
-          "estimated_minutes": 1,
-          "camera_hint": { "zoom_level": 0.8, "focus_part": "BDY.EXT.PNL.BONNET" }
+          "instruction": "Open the bonnet and secure the prop rod.",
+          "part_uids": [
+            "BDY.EXT.PNL.BONNET"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
         },
         {
           "index": 2,
-          "part_uids": ["PWR.ENG.CYLHD.COVER"],
-          "action": "remove",
-          "instruction": "Remove the 8× 10mm valve cover bolts. Lift the valve cover straight up.",
-          "removal_axis": [0, 1, 0],
+          "instruction": "Remove the valve cover fasteners, then lift the cylinder head cover straight up.",
+          "part_uids": [
+            "PWR.ENG.CYLHD.COVER"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
           "explosion_distance": 0.5,
-          "tools": ["10mm socket", "ratchet"],
-          "torque_nm": null,
-          "warning": "Ensure engine is cold.",
-          "estimated_minutes": 5,
-          "camera_hint": { "zoom_level": 1.5, "focus_part": "PWR.ENG.CYLHD.COVER" }
+          "tools": [
+            "10mm socket",
+            "ratchet"
+          ],
+          "warning": "Work on a cold engine to avoid burns."
         },
         {
           "index": 3,
-          "part_uids": ["PWR.ENG.IGN.SPARKPLUG.CYL2"],
-          "action": "remove",
-          "instruction": "Use the 16mm spark plug socket to remove the Cylinder 2 spark plug. Inspect tip.",
-          "removal_axis": [0, 1, 0],
+          "instruction": "Remove cylinder 2 spark plug with a 16mm spark plug socket; inspect the electrode.",
+          "part_uids": [
+            "PWR.ENG.IGN.SPARKPLUG.CYL2"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
           "explosion_distance": 0.3,
-          "tools": ["16mm spark plug socket", "ratchet"],
-          "torque_nm": null,
-          "warning": null,
-          "estimated_minutes": 3,
-          "camera_hint": { "zoom_level": 2.5, "focus_part": "PWR.ENG.IGN.SPARKPLUG.CYL2" }
+          "tools": [
+            "16mm spark plug socket",
+            "ratchet"
+          ]
         },
         {
           "index": 4,
-          "part_uids": ["PWR.ENG.IGN.SPARKPLUG.CYL2"],
-          "action": "install",
-          "instruction": "Hand-thread the new spark plug. Torque to 25 Nm.",
-          "removal_axis": [0, 1, 0],
+          "instruction": "Hand-thread the new plug, then torque to 25 Nm.",
+          "part_uids": [
+            "PWR.ENG.IGN.SPARKPLUG.CYL2"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
           "explosion_distance": -0.3,
-          "tools": ["16mm spark plug socket", "torque wrench"],
-          "torque_nm": 25,
-          "warning": null,
-          "estimated_minutes": 3,
-          "camera_hint": { "zoom_level": 2.5, "focus_part": "PWR.ENG.IGN.SPARKPLUG.CYL2" }
-        },
-        {
-          "index": 5,
-          "part_uids": ["PWR.ENG.CYLHD.COVER"],
-          "action": "install",
-          "instruction": "Reseat the valve cover gasket. Lower the valve cover and torque bolts in a cross pattern.",
-          "removal_axis": [0, 1, 0],
-          "explosion_distance": -0.5,
-          "tools": ["10mm socket", "torque wrench"],
-          "torque_nm": 10,
-          "warning": null,
-          "estimated_minutes": 5,
-          "camera_hint": { "zoom_level": 1.5, "focus_part": "PWR.ENG.CYLHD.COVER" }
-        },
-        {
-          "index": 6,
-          "part_uids": ["BDY.EXT.PNL.BONNET"],
-          "action": "close",
-          "instruction": "Close the bonnet and confirm it latches.",
-          "removal_axis": [0, 1, 0],
-          "explosion_distance": -0.4,
-          "tools": [],
-          "torque_nm": null,
-          "warning": null,
-          "estimated_minutes": 1,
-          "camera_hint": { "zoom_level": 0.8, "focus_part": "BDY.EXT.PNL.BONNET" }
+          "tools": [
+            "16mm spark plug socket",
+            "torque wrench"
+          ],
+          "torque_nm": 25
         }
       ]
     },
     "spark_plug_cyl3": {
       "title": "Replace Spark Plug — Cylinder 3",
-      "related_dtcs": ["P0303", "P0353"],
-      "estimated_time_min": 20,
-      "difficulty": "beginner",
-      "tools_required": ["10mm socket", "16mm spark plug socket", "torque wrench", "ratchet"],
+      "estimated_minutes": 20,
+      "required_tools": [
+        "10mm socket",
+        "16mm spark plug socket",
+        "torque wrench",
+        "ratchet"
+      ],
       "steps": [
         {
           "index": 1,
-          "part_uids": ["BDY.EXT.PNL.BONNET"],
-          "action": "open",
-          "instruction": "Open the bonnet and prop securely.",
-          "removal_axis": [0, 1, 0],
-          "explosion_distance": 0.4,
-          "tools": [],
-          "torque_nm": null,
-          "warning": null,
-          "estimated_minutes": 1,
-          "camera_hint": { "zoom_level": 0.8, "focus_part": "BDY.EXT.PNL.BONNET" }
+          "instruction": "Open the bonnet and secure the prop rod.",
+          "part_uids": [
+            "BDY.EXT.PNL.BONNET"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
         },
         {
           "index": 2,
-          "part_uids": ["PWR.ENG.CYLHD.COVER"],
-          "action": "remove",
-          "instruction": "Remove the 8× 10mm valve cover bolts. Lift the valve cover straight up.",
-          "removal_axis": [0, 1, 0],
+          "instruction": "Remove the valve cover fasteners, then lift the cylinder head cover straight up.",
+          "part_uids": [
+            "PWR.ENG.CYLHD.COVER"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
           "explosion_distance": 0.5,
-          "tools": ["10mm socket", "ratchet"],
-          "torque_nm": null,
-          "warning": "Ensure engine is cold.",
-          "estimated_minutes": 5,
-          "camera_hint": { "zoom_level": 1.5, "focus_part": "PWR.ENG.CYLHD.COVER" }
+          "tools": [
+            "10mm socket",
+            "ratchet"
+          ],
+          "warning": "Work on a cold engine to avoid burns."
         },
         {
           "index": 3,
-          "part_uids": ["PWR.ENG.IGN.SPARKPLUG.CYL3"],
-          "action": "remove",
-          "instruction": "Use the 16mm spark plug socket to remove the Cylinder 3 spark plug. Inspect tip.",
-          "removal_axis": [0, 1, 0],
+          "instruction": "Remove cylinder 3 spark plug with a 16mm spark plug socket; inspect the electrode.",
+          "part_uids": [
+            "PWR.ENG.IGN.SPARKPLUG.CYL3"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
           "explosion_distance": 0.3,
-          "tools": ["16mm spark plug socket", "ratchet"],
-          "torque_nm": null,
-          "warning": null,
-          "estimated_minutes": 3,
-          "camera_hint": { "zoom_level": 2.5, "focus_part": "PWR.ENG.IGN.SPARKPLUG.CYL3" }
+          "tools": [
+            "16mm spark plug socket",
+            "ratchet"
+          ]
         },
         {
           "index": 4,
-          "part_uids": ["PWR.ENG.IGN.SPARKPLUG.CYL3"],
-          "action": "install",
-          "instruction": "Hand-thread the new spark plug. Torque to 25 Nm.",
-          "removal_axis": [0, 1, 0],
+          "instruction": "Hand-thread the new plug, then torque to 25 Nm.",
+          "part_uids": [
+            "PWR.ENG.IGN.SPARKPLUG.CYL3"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
           "explosion_distance": -0.3,
-          "tools": ["16mm spark plug socket", "torque wrench"],
-          "torque_nm": 25,
-          "warning": null,
-          "estimated_minutes": 3,
-          "camera_hint": { "zoom_level": 2.5, "focus_part": "PWR.ENG.IGN.SPARKPLUG.CYL3" }
-        },
-        {
-          "index": 5,
-          "part_uids": ["PWR.ENG.CYLHD.COVER"],
-          "action": "install",
-          "instruction": "Reseat the valve cover gasket. Lower the valve cover and torque bolts in a cross pattern.",
-          "removal_axis": [0, 1, 0],
-          "explosion_distance": -0.5,
-          "tools": ["10mm socket", "torque wrench"],
-          "torque_nm": 10,
-          "warning": null,
-          "estimated_minutes": 5,
-          "camera_hint": { "zoom_level": 1.5, "focus_part": "PWR.ENG.CYLHD.COVER" }
-        },
-        {
-          "index": 6,
-          "part_uids": ["BDY.EXT.PNL.BONNET"],
-          "action": "close",
-          "instruction": "Close the bonnet and confirm it latches.",
-          "removal_axis": [0, 1, 0],
-          "explosion_distance": -0.4,
-          "tools": [],
-          "torque_nm": null,
-          "warning": null,
-          "estimated_minutes": 1,
-          "camera_hint": { "zoom_level": 0.8, "focus_part": "BDY.EXT.PNL.BONNET" }
+          "tools": [
+            "16mm spark plug socket",
+            "torque wrench"
+          ],
+          "torque_nm": 25
         }
       ]
     },
     "spark_plug_cyl4": {
       "title": "Replace Spark Plug — Cylinder 4",
-      "related_dtcs": ["P0304", "P0354"],
-      "estimated_time_min": 20,
-      "difficulty": "beginner",
-      "tools_required": ["10mm socket", "16mm spark plug socket", "torque wrench", "ratchet"],
+      "estimated_minutes": 20,
+      "required_tools": [
+        "10mm socket",
+        "16mm spark plug socket",
+        "torque wrench",
+        "ratchet"
+      ],
       "steps": [
         {
           "index": 1,
-          "part_uids": ["BDY.EXT.PNL.BONNET"],
-          "action": "open",
-          "instruction": "Open the bonnet and prop securely.",
-          "removal_axis": [0, 1, 0],
-          "explosion_distance": 0.4,
-          "tools": [],
-          "torque_nm": null,
-          "warning": null,
-          "estimated_minutes": 1,
-          "camera_hint": { "zoom_level": 0.8, "focus_part": "BDY.EXT.PNL.BONNET" }
+          "instruction": "Open the bonnet and secure the prop rod.",
+          "part_uids": [
+            "BDY.EXT.PNL.BONNET"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
         },
         {
           "index": 2,
-          "part_uids": ["PWR.ENG.CYLHD.COVER"],
-          "action": "remove",
-          "instruction": "Remove the 8× 10mm valve cover bolts. Lift the valve cover straight up.",
-          "removal_axis": [0, 1, 0],
+          "instruction": "Remove the valve cover fasteners, then lift the cylinder head cover straight up.",
+          "part_uids": [
+            "PWR.ENG.CYLHD.COVER"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
           "explosion_distance": 0.5,
-          "tools": ["10mm socket", "ratchet"],
-          "torque_nm": null,
-          "warning": "Ensure engine is cold.",
-          "estimated_minutes": 5,
-          "camera_hint": { "zoom_level": 1.5, "focus_part": "PWR.ENG.CYLHD.COVER" }
+          "tools": [
+            "10mm socket",
+            "ratchet"
+          ],
+          "warning": "Work on a cold engine to avoid burns."
         },
         {
           "index": 3,
-          "part_uids": ["PWR.ENG.IGN.SPARKPLUG.CYL4"],
-          "action": "remove",
-          "instruction": "Use the 16mm spark plug socket to remove the Cylinder 4 spark plug. Inspect tip.",
-          "removal_axis": [0, 1, 0],
+          "instruction": "Remove cylinder 4 spark plug with a 16mm spark plug socket; inspect the electrode.",
+          "part_uids": [
+            "PWR.ENG.IGN.SPARKPLUG.CYL4"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
           "explosion_distance": 0.3,
-          "tools": ["16mm spark plug socket", "ratchet"],
-          "torque_nm": null,
-          "warning": null,
-          "estimated_minutes": 3,
-          "camera_hint": { "zoom_level": 2.5, "focus_part": "PWR.ENG.IGN.SPARKPLUG.CYL4" }
+          "tools": [
+            "16mm spark plug socket",
+            "ratchet"
+          ]
         },
         {
           "index": 4,
-          "part_uids": ["PWR.ENG.IGN.SPARKPLUG.CYL4"],
-          "action": "install",
-          "instruction": "Hand-thread the new spark plug. Torque to 25 Nm.",
-          "removal_axis": [0, 1, 0],
+          "instruction": "Hand-thread the new plug, then torque to 25 Nm.",
+          "part_uids": [
+            "PWR.ENG.IGN.SPARKPLUG.CYL4"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
           "explosion_distance": -0.3,
-          "tools": ["16mm spark plug socket", "torque wrench"],
-          "torque_nm": 25,
-          "warning": null,
-          "estimated_minutes": 3,
-          "camera_hint": { "zoom_level": 2.5, "focus_part": "PWR.ENG.IGN.SPARKPLUG.CYL4" }
-        },
-        {
-          "index": 5,
-          "part_uids": ["PWR.ENG.CYLHD.COVER"],
-          "action": "install",
-          "instruction": "Reseat the valve cover gasket. Lower the valve cover and torque bolts in a cross pattern.",
-          "removal_axis": [0, 1, 0],
-          "explosion_distance": -0.5,
-          "tools": ["10mm socket", "torque wrench"],
-          "torque_nm": 10,
-          "warning": null,
-          "estimated_minutes": 5,
-          "camera_hint": { "zoom_level": 1.5, "focus_part": "PWR.ENG.CYLHD.COVER" }
-        },
-        {
-          "index": 6,
-          "part_uids": ["BDY.EXT.PNL.BONNET"],
-          "action": "close",
-          "instruction": "Close the bonnet and confirm it latches.",
-          "removal_axis": [0, 1, 0],
-          "explosion_distance": -0.4,
-          "tools": [],
-          "torque_nm": null,
-          "warning": null,
-          "estimated_minutes": 1,
-          "camera_hint": { "zoom_level": 0.8, "focus_part": "BDY.EXT.PNL.BONNET" }
+          "tools": [
+            "16mm spark plug socket",
+            "torque wrench"
+          ],
+          "torque_nm": 25
         }
       ]
     },
     "air_filter_replacement": {
       "title": "Replace Air Filter Element",
-      "related_dtcs": ["P0101", "P0171", "P0174"],
-      "estimated_time_min": 10,
-      "difficulty": "beginner",
-      "tools_required": ["Phillips screwdriver"],
+      "estimated_minutes": 15,
+      "required_tools": [
+        "Phillips screwdriver"
+      ],
       "steps": [
         {
           "index": 1,
-          "part_uids": ["BDY.EXT.PNL.BONNET"],
-          "action": "open",
-          "instruction": "Open the bonnet and prop securely.",
-          "removal_axis": [0, 1, 0],
-          "explosion_distance": 0.4,
-          "tools": [],
-          "torque_nm": null,
-          "warning": null,
-          "estimated_minutes": 1,
-          "camera_hint": { "zoom_level": 0.8, "focus_part": "BDY.EXT.PNL.BONNET" }
+          "instruction": "Open the bonnet and secure the prop rod.",
+          "part_uids": [
+            "BDY.EXT.PNL.BONNET"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
         },
         {
           "index": 2,
-          "part_uids": ["PWR.FUEL.INTK.THRT_TO_CLEANER"],
-          "action": "disconnect",
-          "instruction": "Loosen the hose clamp connecting the intake duct to the throttle body. Slide the duct toward the air cleaner housing.",
-          "removal_axis": [0, 0, 1],
-          "explosion_distance": 0.4,
-          "tools": ["Phillips screwdriver"],
-          "torque_nm": null,
-          "warning": null,
-          "estimated_minutes": 2,
-          "camera_hint": { "zoom_level": 1.8, "focus_part": "PWR.FUEL.INTK.THRT_TO_CLEANER" }
+          "instruction": "Loosen the duct clamp and slide the intake duct toward the air cleaner.",
+          "part_uids": [
+            "PWR.FUEL.INTK.THRT_TO_CLEANER"
+          ],
+          "removal_axis": [
+            0,
+            0,
+            1
+          ],
+          "explosion_distance": 0.35,
+          "tools": [
+            "Phillips screwdriver"
+          ]
         },
         {
           "index": 3,
-          "part_uids": ["PWR.FUEL.INTK.AIRCLEANER"],
-          "action": "open",
-          "instruction": "Unclip or unscrew the air cleaner housing lid. Lift the lid to expose the filter element.",
-          "removal_axis": [0, 1, 0],
+          "instruction": "Open the air cleaner housing to expose the filter element.",
+          "part_uids": [
+            "PWR.FUEL.INTK.AIRCLEANER"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
           "explosion_distance": 0.3,
-          "tools": ["Phillips screwdriver"],
-          "torque_nm": null,
-          "warning": null,
-          "estimated_minutes": 1,
-          "camera_hint": { "zoom_level": 2.0, "focus_part": "PWR.FUEL.INTK.AIRCLEANER" }
+          "tools": [
+            "Phillips screwdriver"
+          ]
         },
         {
           "index": 4,
-          "part_uids": ["PWR.FUEL.INTK.AIRFILTER"],
-          "action": "remove",
-          "instruction": "Lift out the old air filter element. Note orientation. Inspect for dirt and damage.",
-          "removal_axis": [0, 1, 0],
-          "explosion_distance": 0.25,
-          "tools": [],
-          "torque_nm": null,
-          "warning": null,
-          "estimated_minutes": 1,
-          "camera_hint": { "zoom_level": 2.5, "focus_part": "PWR.FUEL.INTK.AIRFILTER" }
+          "instruction": "Remove the air filter element for inspection or replacement.",
+          "part_uids": [
+            "PWR.FUEL.INTK.AIRFILTER"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.25
+        }
+      ]
+    },
+    "svc_chs_brk_disc_caliper_fl": {
+      "title": "Service — Brake Caliper - Front Left",
+      "estimated_minutes": 15,
+      "required_tools": [],
+      "steps": [
+        {
+          "index": 1,
+          "instruction": "Safely lift the vehicle and remove the front left wheel.",
+          "part_uids": [
+            "BDY.EXT.WHL.FL"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.45
         },
         {
-          "index": 5,
-          "part_uids": ["PWR.FUEL.INTK.AIRFILTER"],
-          "action": "install",
-          "instruction": "Drop in the new filter element in the same orientation. Ensure the gasket seats flush on all sides.",
-          "removal_axis": [0, 1, 0],
-          "explosion_distance": -0.25,
-          "tools": [],
-          "torque_nm": null,
-          "warning": null,
-          "estimated_minutes": 1,
-          "camera_hint": { "zoom_level": 2.5, "focus_part": "PWR.FUEL.INTK.AIRFILTER" }
+          "index": 2,
+          "instruction": "Access and service the Brake Caliper - Front Left per OEM procedure.",
+          "part_uids": [
+            "CHS.BRK.DISC.CALIPER.FL"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
+        }
+      ]
+    },
+    "svc_chs_brk_disc_caliper_fr": {
+      "title": "Service — Brake Caliper - Front Right",
+      "estimated_minutes": 15,
+      "required_tools": [],
+      "steps": [
+        {
+          "index": 1,
+          "instruction": "Safely lift the vehicle and remove the front right wheel.",
+          "part_uids": [
+            "BDY.EXT.WHL.FR"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.45
         },
         {
-          "index": 6,
-          "part_uids": ["PWR.FUEL.INTK.AIRCLEANER"],
-          "action": "close",
-          "instruction": "Close and clip/screw the air cleaner housing lid.",
-          "removal_axis": [0, 1, 0],
-          "explosion_distance": -0.3,
-          "tools": ["Phillips screwdriver"],
-          "torque_nm": null,
-          "warning": null,
-          "estimated_minutes": 1,
-          "camera_hint": { "zoom_level": 2.0, "focus_part": "PWR.FUEL.INTK.AIRCLEANER" }
+          "index": 2,
+          "instruction": "Access and service the Brake Caliper - Front Right per OEM procedure.",
+          "part_uids": [
+            "CHS.BRK.DISC.CALIPER.FR"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
+        }
+      ]
+    },
+    "svc_chs_brk_disc_rotor_fl": {
+      "title": "Service — Brake Disc (Rotor) - Front Left",
+      "estimated_minutes": 15,
+      "required_tools": [],
+      "steps": [
+        {
+          "index": 1,
+          "instruction": "Safely lift the vehicle and remove the front left wheel.",
+          "part_uids": [
+            "BDY.EXT.WHL.FL"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.45
         },
         {
-          "index": 7,
-          "part_uids": ["PWR.FUEL.INTK.THRT_TO_CLEANER"],
-          "action": "connect",
-          "instruction": "Re-attach the intake duct and tighten the hose clamp.",
-          "removal_axis": [0, 0, 1],
-          "explosion_distance": -0.4,
-          "tools": ["Phillips screwdriver"],
-          "torque_nm": null,
-          "warning": null,
-          "estimated_minutes": 2,
-          "camera_hint": { "zoom_level": 1.8, "focus_part": "PWR.FUEL.INTK.THRT_TO_CLEANER" }
+          "index": 2,
+          "instruction": "Access and service the Brake Disc (Rotor) - Front Left per OEM procedure.",
+          "part_uids": [
+            "CHS.BRK.DISC.ROTOR.FL"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
+        }
+      ]
+    },
+    "svc_chs_brk_drum_brake_rl": {
+      "title": "Service — Drum Brake Assembly - Rear Left",
+      "estimated_minutes": 15,
+      "required_tools": [],
+      "steps": [
+        {
+          "index": 1,
+          "instruction": "Safely lift the vehicle and remove the rear left wheel.",
+          "part_uids": [
+            "BDY.EXT.WHL.RL"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.45
         },
         {
-          "index": 8,
-          "part_uids": ["BDY.EXT.PNL.BONNET"],
-          "action": "close",
-          "instruction": "Close the bonnet and confirm it latches.",
-          "removal_axis": [0, 1, 0],
-          "explosion_distance": -0.4,
-          "tools": [],
-          "torque_nm": null,
-          "warning": null,
-          "estimated_minutes": 1,
-          "camera_hint": { "zoom_level": 0.8, "focus_part": "BDY.EXT.PNL.BONNET" }
+          "index": 2,
+          "instruction": "Access and service the Drum Brake Assembly - Rear Left per OEM procedure.",
+          "part_uids": [
+            "CHS.BRK.DRUM.BRAKE.RL"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
+        }
+      ]
+    },
+    "svc_chs_brk_drum_brake_rr": {
+      "title": "Service — Drum Brake Assembly - Rear Right",
+      "estimated_minutes": 15,
+      "required_tools": [],
+      "steps": [
+        {
+          "index": 1,
+          "instruction": "Safely lift the vehicle and remove the rear right wheel.",
+          "part_uids": [
+            "BDY.EXT.WHL.RR"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.45
+        },
+        {
+          "index": 2,
+          "instruction": "Access and service the Drum Brake Assembly - Rear Right per OEM procedure.",
+          "part_uids": [
+            "CHS.BRK.DRUM.BRAKE.RR"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
+        }
+      ]
+    },
+    "svc_pwr_cool_rad_fan": {
+      "title": "Service — Radiator Cooling Fan",
+      "estimated_minutes": 15,
+      "required_tools": [],
+      "steps": [
+        {
+          "index": 1,
+          "instruction": "Open the bonnet and secure the prop rod.",
+          "part_uids": [
+            "BDY.EXT.PNL.BONNET"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
+        },
+        {
+          "index": 2,
+          "instruction": "Access and service the Radiator Cooling Fan per OEM procedure.",
+          "part_uids": [
+            "PWR.COOL.RAD.FAN"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
+        }
+      ]
+    },
+    "svc_pwr_cool_rad_radiator": {
+      "title": "Service — Radiator",
+      "estimated_minutes": 15,
+      "required_tools": [],
+      "steps": [
+        {
+          "index": 1,
+          "instruction": "Open the bonnet and secure the prop rod.",
+          "part_uids": [
+            "BDY.EXT.PNL.BONNET"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
+        },
+        {
+          "index": 2,
+          "instruction": "Access and service the Radiator per OEM procedure.",
+          "part_uids": [
+            "PWR.COOL.RAD.RADIATOR"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
+        }
+      ]
+    },
+    "svc_pwr_cool_therm_thermostat": {
+      "title": "Service — Thermostat",
+      "estimated_minutes": 15,
+      "required_tools": [],
+      "steps": [
+        {
+          "index": 1,
+          "instruction": "Open the bonnet and secure the prop rod.",
+          "part_uids": [
+            "BDY.EXT.PNL.BONNET"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
+        },
+        {
+          "index": 2,
+          "instruction": "Access and service the Thermostat per OEM procedure.",
+          "part_uids": [
+            "PWR.COOL.THERM.THERMOSTAT"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
+        }
+      ]
+    },
+    "svc_pwr_eng_blk_block": {
+      "title": "Service — Engine Block",
+      "estimated_minutes": 15,
+      "required_tools": [],
+      "steps": [
+        {
+          "index": 1,
+          "instruction": "Open the bonnet and secure the prop rod.",
+          "part_uids": [
+            "BDY.EXT.PNL.BONNET"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
+        },
+        {
+          "index": 2,
+          "instruction": "Access and service the Engine Block per OEM procedure.",
+          "part_uids": [
+            "PWR.ENG.BLK.BLOCK"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
+        }
+      ]
+    },
+    "svc_pwr_eng_crnk_crankshaft": {
+      "title": "Service — Crankshaft",
+      "estimated_minutes": 15,
+      "required_tools": [],
+      "steps": [
+        {
+          "index": 1,
+          "instruction": "Open the bonnet and secure the prop rod.",
+          "part_uids": [
+            "BDY.EXT.PNL.BONNET"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
+        },
+        {
+          "index": 2,
+          "instruction": "Access and service the Crankshaft per OEM procedure.",
+          "part_uids": [
+            "PWR.ENG.CRNK.CRANKSHAFT"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
+        }
+      ]
+    },
+    "svc_pwr_eng_cylhd_head": {
+      "title": "Service — Cylinder Head",
+      "estimated_minutes": 15,
+      "required_tools": [],
+      "steps": [
+        {
+          "index": 1,
+          "instruction": "Open the bonnet and secure the prop rod.",
+          "part_uids": [
+            "BDY.EXT.PNL.BONNET"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
+        },
+        {
+          "index": 2,
+          "instruction": "Remove the valve cover fasteners, then lift the cylinder head cover.",
+          "part_uids": [
+            "PWR.ENG.CYLHD.COVER"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.5,
+          "tools": [
+            "10mm socket",
+            "ratchet"
+          ],
+          "warning": "Work on a cold engine."
+        },
+        {
+          "index": 3,
+          "instruction": "Access and service the Cylinder Head per OEM procedure.",
+          "part_uids": [
+            "PWR.ENG.CYLHD.HEAD"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
+        }
+      ]
+    },
+    "svc_pwr_eng_lub_oilpan": {
+      "title": "Service — Oil Pan",
+      "estimated_minutes": 15,
+      "required_tools": [],
+      "steps": [
+        {
+          "index": 1,
+          "instruction": "Raise the vehicle safely and remove the skid plate for underbody access.",
+          "part_uids": [
+            "BDY.EXT.UNDR.SKIDPLATE"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.35
+        },
+        {
+          "index": 2,
+          "instruction": "Access and service the Oil Pan per OEM procedure.",
+          "part_uids": [
+            "PWR.ENG.LUB.OILPAN"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
+        }
+      ]
+    },
+    "svc_pwr_eng_vlv_campulley_1": {
+      "title": "Service — Camshaft Pulley 1 (Intake)",
+      "estimated_minutes": 15,
+      "required_tools": [],
+      "steps": [
+        {
+          "index": 1,
+          "instruction": "Open the bonnet and secure the prop rod.",
+          "part_uids": [
+            "BDY.EXT.PNL.BONNET"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
+        },
+        {
+          "index": 2,
+          "instruction": "Access and service the Camshaft Pulley 1 (Intake) per OEM procedure.",
+          "part_uids": [
+            "PWR.ENG.VLV.CAMPULLEY.1"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
+        }
+      ]
+    },
+    "svc_pwr_eng_vlv_campulley_2": {
+      "title": "Service — Camshaft Pulley 2 (Exhaust)",
+      "estimated_minutes": 15,
+      "required_tools": [],
+      "steps": [
+        {
+          "index": 1,
+          "instruction": "Open the bonnet and secure the prop rod.",
+          "part_uids": [
+            "BDY.EXT.PNL.BONNET"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
+        },
+        {
+          "index": 2,
+          "instruction": "Access and service the Camshaft Pulley 2 (Exhaust) per OEM procedure.",
+          "part_uids": [
+            "PWR.ENG.VLV.CAMPULLEY.2"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
+        }
+      ]
+    },
+    "svc_pwr_exh_airj_tube_l": {
+      "title": "Service — Air Injection Tube - Left",
+      "estimated_minutes": 15,
+      "required_tools": [],
+      "steps": [
+        {
+          "index": 1,
+          "instruction": "Raise the vehicle safely and remove the skid plate for underbody access.",
+          "part_uids": [
+            "BDY.EXT.UNDR.SKIDPLATE"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.35
+        },
+        {
+          "index": 2,
+          "instruction": "Access and service the Air Injection Tube - Left per OEM procedure.",
+          "part_uids": [
+            "PWR.EXH.AIRJ.TUBE.L"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
+        }
+      ]
+    },
+    "svc_pwr_exh_airj_tube_r": {
+      "title": "Service — Air Injection Tube - Right",
+      "estimated_minutes": 15,
+      "required_tools": [],
+      "steps": [
+        {
+          "index": 1,
+          "instruction": "Raise the vehicle safely and remove the skid plate for underbody access.",
+          "part_uids": [
+            "BDY.EXT.UNDR.SKIDPLATE"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.35
+        },
+        {
+          "index": 2,
+          "instruction": "Access and service the Air Injection Tube - Right per OEM procedure.",
+          "part_uids": [
+            "PWR.EXH.AIRJ.TUBE.R"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
+        }
+      ]
+    },
+    "svc_pwr_exh_cat_converter_l": {
+      "title": "Service — Catalytic Converter - Left",
+      "estimated_minutes": 15,
+      "required_tools": [],
+      "steps": [
+        {
+          "index": 1,
+          "instruction": "Raise the vehicle safely and remove the skid plate for underbody access.",
+          "part_uids": [
+            "BDY.EXT.UNDR.SKIDPLATE"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.35
+        },
+        {
+          "index": 2,
+          "instruction": "Access and service the Catalytic Converter - Left per OEM procedure.",
+          "part_uids": [
+            "PWR.EXH.CAT.CONVERTER.L"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
+        }
+      ]
+    },
+    "svc_pwr_exh_cat_converter_r": {
+      "title": "Service — Catalytic Converter - Right",
+      "estimated_minutes": 15,
+      "required_tools": [],
+      "steps": [
+        {
+          "index": 1,
+          "instruction": "Raise the vehicle safely and remove the skid plate for underbody access.",
+          "part_uids": [
+            "BDY.EXT.UNDR.SKIDPLATE"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.35
+        },
+        {
+          "index": 2,
+          "instruction": "Access and service the Catalytic Converter - Right per OEM procedure.",
+          "part_uids": [
+            "PWR.EXH.CAT.CONVERTER.R"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
+        }
+      ]
+    },
+    "svc_pwr_exh_sens_o2": {
+      "title": "Service — Oxygen Sensor (Pre-Cat)",
+      "estimated_minutes": 15,
+      "required_tools": [
+        "22mm O2 sensor socket"
+      ],
+      "steps": [
+        {
+          "index": 1,
+          "instruction": "Raise the vehicle safely and remove the skid plate for underbody access.",
+          "part_uids": [
+            "BDY.EXT.UNDR.SKIDPLATE"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.35
+        },
+        {
+          "index": 2,
+          "instruction": "Access and service the Oxygen Sensor (Pre-Cat) per OEM procedure.",
+          "part_uids": [
+            "PWR.EXH.SENS.O2"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4,
+          "tools": [
+            "22mm O2 sensor socket"
+          ]
+        }
+      ]
+    },
+    "svc_pwr_fuel_del_filler_neck": {
+      "title": "Service — Fuel Filler Neck",
+      "estimated_minutes": 15,
+      "required_tools": [],
+      "steps": [
+        {
+          "index": 1,
+          "instruction": "Raise the vehicle safely and remove the skid plate for underbody access.",
+          "part_uids": [
+            "BDY.EXT.UNDR.SKIDPLATE"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.35
+        },
+        {
+          "index": 2,
+          "instruction": "Access and service the Fuel Filler Neck per OEM procedure.",
+          "part_uids": [
+            "PWR.FUEL.DEL.FILLER_NECK"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
+        }
+      ]
+    },
+    "svc_pwr_fuel_del_pressure_reg": {
+      "title": "Service — Fuel Pressure Sensor / Regulator",
+      "estimated_minutes": 15,
+      "required_tools": [],
+      "steps": [
+        {
+          "index": 1,
+          "instruction": "Open the bonnet and secure the prop rod.",
+          "part_uids": [
+            "BDY.EXT.PNL.BONNET"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
+        },
+        {
+          "index": 2,
+          "instruction": "Access and service the Fuel Pressure Sensor / Regulator per OEM procedure.",
+          "part_uids": [
+            "PWR.FUEL.DEL.PRESSURE_REG"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
+        }
+      ]
+    },
+    "svc_pwr_fuel_del_pump": {
+      "title": "Service — Fuel Pump",
+      "estimated_minutes": 15,
+      "required_tools": [],
+      "steps": [
+        {
+          "index": 1,
+          "instruction": "Raise the vehicle safely and remove the skid plate for underbody access.",
+          "part_uids": [
+            "BDY.EXT.UNDR.SKIDPLATE"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.35
+        },
+        {
+          "index": 2,
+          "instruction": "Access and service the Fuel Pump per OEM procedure.",
+          "part_uids": [
+            "PWR.FUEL.DEL.PUMP"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
+        }
+      ]
+    },
+    "svc_pwr_fuel_del_tank": {
+      "title": "Service — Fuel Tank",
+      "estimated_minutes": 15,
+      "required_tools": [],
+      "steps": [
+        {
+          "index": 1,
+          "instruction": "Raise the vehicle safely and remove the skid plate for underbody access.",
+          "part_uids": [
+            "BDY.EXT.UNDR.SKIDPLATE"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.35
+        },
+        {
+          "index": 2,
+          "instruction": "Access and service the Fuel Tank per OEM procedure.",
+          "part_uids": [
+            "PWR.FUEL.DEL.TANK"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
+        }
+      ]
+    },
+    "svc_pwr_fuel_evap_canister": {
+      "title": "Service — EVAP Charcoal Canister",
+      "estimated_minutes": 15,
+      "required_tools": [],
+      "steps": [
+        {
+          "index": 1,
+          "instruction": "Open the bonnet and secure the prop rod.",
+          "part_uids": [
+            "BDY.EXT.PNL.BONNET"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
+        },
+        {
+          "index": 2,
+          "instruction": "Access and service the EVAP Charcoal Canister per OEM procedure.",
+          "part_uids": [
+            "PWR.FUEL.EVAP.CANISTER"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
+        }
+      ]
+    },
+    "svc_pwr_fuel_evap_vent_line": {
+      "title": "Service — EVAP Vent Line",
+      "estimated_minutes": 15,
+      "required_tools": [],
+      "steps": [
+        {
+          "index": 1,
+          "instruction": "Open the bonnet and secure the prop rod.",
+          "part_uids": [
+            "BDY.EXT.PNL.BONNET"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
+        },
+        {
+          "index": 2,
+          "instruction": "Access and service the EVAP Vent Line per OEM procedure.",
+          "part_uids": [
+            "PWR.FUEL.EVAP.VENT_LINE"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
+        }
+      ]
+    },
+    "svc_pwr_fuel_inj_assembly": {
+      "title": "Service — Fuel Injector Assembly (Fuel Rail + Injectors)",
+      "estimated_minutes": 15,
+      "required_tools": [],
+      "steps": [
+        {
+          "index": 1,
+          "instruction": "Open the bonnet and secure the prop rod.",
+          "part_uids": [
+            "BDY.EXT.PNL.BONNET"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
+        },
+        {
+          "index": 2,
+          "instruction": "Access and service the Fuel Injector Assembly (Fuel Rail + Injectors) per OEM procedure.",
+          "part_uids": [
+            "PWR.FUEL.INJ.ASSEMBLY"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
+        }
+      ]
+    },
+    "svc_pwr_fuel_intk_manifold": {
+      "title": "Service — Intake Manifold",
+      "estimated_minutes": 15,
+      "required_tools": [],
+      "steps": [
+        {
+          "index": 1,
+          "instruction": "Open the bonnet and secure the prop rod.",
+          "part_uids": [
+            "BDY.EXT.PNL.BONNET"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
+        },
+        {
+          "index": 2,
+          "instruction": "Loosen the duct clamp and move the throttle-to-cleaner duct aside.",
+          "part_uids": [
+            "PWR.FUEL.INTK.THRT_TO_CLEANER"
+          ],
+          "removal_axis": [
+            0,
+            0,
+            1
+          ],
+          "explosion_distance": 0.3,
+          "tools": [
+            "Phillips screwdriver"
+          ]
+        },
+        {
+          "index": 3,
+          "instruction": "Access and service the Intake Manifold per OEM procedure.",
+          "part_uids": [
+            "PWR.FUEL.INTK.MANIFOLD"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
+        }
+      ]
+    },
+    "svc_pwr_fuel_thrt_throttle_body": {
+      "title": "Service — Throttle Body",
+      "estimated_minutes": 15,
+      "required_tools": [],
+      "steps": [
+        {
+          "index": 1,
+          "instruction": "Open the bonnet and secure the prop rod.",
+          "part_uids": [
+            "BDY.EXT.PNL.BONNET"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
+        },
+        {
+          "index": 2,
+          "instruction": "Access and service the Throttle Body per OEM procedure.",
+          "part_uids": [
+            "PWR.FUEL.THRT.THROTTLE_BODY"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
+        }
+      ]
+    },
+    "svc_pwr_fuel_thrt_tps": {
+      "title": "Service — Throttle Position Sensor (TPS)",
+      "estimated_minutes": 15,
+      "required_tools": [],
+      "steps": [
+        {
+          "index": 1,
+          "instruction": "Open the bonnet and secure the prop rod.",
+          "part_uids": [
+            "BDY.EXT.PNL.BONNET"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
+        },
+        {
+          "index": 2,
+          "instruction": "Access and service the Throttle Position Sensor (TPS) per OEM procedure.",
+          "part_uids": [
+            "PWR.FUEL.THRT.TPS"
+          ],
+          "removal_axis": [
+            0,
+            1,
+            0
+          ],
+          "explosion_distance": 0.4
         }
       ]
     }

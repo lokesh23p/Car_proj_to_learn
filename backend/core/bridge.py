@@ -39,6 +39,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import time
 import uuid
 from typing import Any, Awaitable, Callable, Optional, Union
@@ -58,6 +59,11 @@ from backend.services.vehicle_service import VehicleProfile, resolve_vehicle_mod
 logger = logging.getLogger(__name__)
 
 # ── session + DI hooks ────────────────────────────────────────────────────────
+# AGE client and Bayesian updater are injected at startup by main.py.
+# TYPE-ONLY imports kept lazy (inside functions) to avoid circular imports at
+# module load time and to allow the bridge to run in stub mode without a DB.
+_age_client: Any | None = None
+_bayesian_updater: Any | None = None
 
 SESSION_STORE: dict[str, dict[str, Any]] = {}
 
@@ -89,6 +95,19 @@ def get_simulator() -> Any:
     return _get_simulator()
 
 
+def _kg_bypass_enabled() -> bool:
+    """Return True when knowledge-graph writes are explicitly disabled."""
+    return (
+        os.getenv(
+            "AUTODIAG_BYPASS_KNOWLEDGE_GRAPH",
+            os.getenv("AUTODIAG_DISABLE_KNOWLEDGE_GRAPH", "0"),
+        )
+        .strip()
+        .lower()
+        in {"1", "true", "yes", "on"}
+    )
+
+
 def inject_simulator_fault(fault_name: str) -> None:
     """Activate a named fault on the simulator (called by the debug endpoint)."""
     _get_simulator().inject_fault(fault_name)
@@ -101,7 +120,41 @@ def reset_simulator_fault() -> None:
 
 def get_simulator_status() -> dict[str, Any]:
     sim = _get_simulator()
-    return {"active_fault": sim.active_fault}
+    return {
+        "active_fault": sim.active_fault,
+        "active_dtcs": sim.get_active_dtcs(),
+    }
+
+
+def get_simulator_dtc_catalog() -> dict[str, Any]:
+    """Return DTC catalog + active runtime selection for debug UIs."""
+    sim = _get_simulator()
+    return {
+        "catalog": sim.get_dtc_catalog_with_active(),
+        "active_dtcs": sim.get_active_dtcs(),
+    }
+
+
+def replace_simulator_dtc_selection(
+    stored_codes: list[str], pending_codes: list[str]
+) -> dict[str, Any]:
+    """Replace active simulator DTCs for Mode 03 (stored) and Mode 07 (pending)."""
+    sim = _get_simulator()
+    active = sim.replace_active_dtcs(stored_codes, pending_codes)
+    return {
+        "catalog": sim.get_dtc_catalog_with_active(),
+        "active_dtcs": active,
+    }
+
+
+def toggle_simulator_dtc(code: str, status: str, enabled: bool) -> dict[str, Any]:
+    """Toggle one simulator DTC ON/OFF in the requested status bucket."""
+    sim = _get_simulator()
+    active = sim.toggle_dtc(code, status, enabled)
+    return {
+        "catalog": sim.get_dtc_catalog_with_active(),
+        "active_dtcs": active,
+    }
 
 
 # ── streaming thresholds ──────────────────────────────────────────────────────
@@ -257,6 +310,16 @@ def get_engine() -> Any | None:
     return _engine
 
 
+def set_age_client(client: Any | None, updater: Any | None) -> None:
+    global _age_client, _bayesian_updater
+    _age_client = client
+    _bayesian_updater = updater
+
+
+def get_age_client() -> Any | None:
+    return _age_client
+
+
 def get_session(session_id: str) -> dict[str, Any]:
     return SESSION_STORE.setdefault(session_id, {})
 
@@ -335,6 +398,45 @@ def _diagnostic_state(session_id: str) -> DiagnosticState:
                 state[key] = vehicle[key]  # type: ignore[literal-required]
         session["diagnostic_state"] = state
     return state
+
+
+async def _maybe_write_traces(session_id: str, state: DiagnosticState) -> None:
+    """Persist DecisionTrace nodes for any new diagnoses in *state*.
+
+    Runs after every engine invoke. Idempotent: diagnoses already in
+    ``state['diagnosis_traces']`` are skipped. No-op when the AGE client is
+    not configured (fail-soft).
+    """
+    if _kg_bypass_enabled() or _age_client is None:
+        return
+    from backend.knowledge_graph.decision_trace import create_trace
+
+    existing: dict[str, Any] = dict(state.get("diagnosis_traces") or {})
+    dtc_codes: list[str] = [
+        str(d.get("code"))
+        for d in (state.get("dtc_codes") or [])
+        if d.get("code")
+    ]
+    primary_dtc = dtc_codes[0] if dtc_codes else None
+
+    for diag in (state.get("diagnoses") or []):
+        diag_id = diag.get("id")
+        if not diag_id or diag_id in existing:
+            continue
+        try:
+            trace_id = await create_trace(_age_client, session_id, diag, dtc_codes)
+            existing[diag_id] = {
+                "trace_id": trace_id,
+                "primary_dtc": primary_dtc,
+                "root_cause_part_uid": diag.get("root_cause_part_uid") or (
+                    diag.get("affected_part_uids") or [None]
+                )[0],
+                "dtc_codes": dtc_codes,
+            }
+        except Exception as exc:  # noqa: BLE001 — fail-soft
+            logger.warning("_maybe_write_traces: trace creation failed for %s: %s", diag_id, exc)
+
+    state["diagnosis_traces"] = existing  # type: ignore[typeddict-item]
 
 
 def _drain_pending_commands(state: DiagnosticState) -> list[dict[str, Any]]:
@@ -503,6 +605,43 @@ def _dtc_to_sequence_id(dtc_codes: list[Any]) -> str | None:
     return None
 
 
+def _resolve_sequence_id(session: dict[str, Any], state: DiagnosticState) -> str:
+    existing = session.get("workflow_sequence_id")
+    if isinstance(existing, str) and existing.strip():
+        return existing
+
+    dtc_codes = state.get("dtc_codes") or []
+    sequence_id = _dtc_to_sequence_id(dtc_codes) or f"wf-{uuid.uuid4().hex[:12]}"
+    if sequence_id.startswith("wf-"):
+        logger.warning(
+            "_resolve_sequence_id: no sequence mapping for DTCs %s — "
+            "3D explosion may not play",
+            [str(d.get("code") if isinstance(d, dict) else d) for d in dtc_codes],
+        )
+    session["workflow_sequence_id"] = sequence_id
+    return sequence_id
+
+
+async def _publish_workflow_start(
+    *,
+    session: dict[str, Any],
+    session_id: str,
+    state: DiagnosticState,
+    bus: EventBus,
+) -> tuple[int, str] | None:
+    steps = state.get("repair_steps") or []
+    if not isinstance(steps, list) or not steps:
+        return None
+
+    sequence_id = _resolve_sequence_id(session, state)
+    session["_workflow_steps_fp"] = json.dumps(steps, sort_keys=True, default=str)
+    await bus.publish(
+        "workflow.start",
+        {"session_id": session_id, "steps": steps, "sequence_id": sequence_id},
+    )
+    return len(steps), sequence_id
+
+
 async def _maybe_publish_workflow_start(
     *,
     session: dict[str, Any],
@@ -519,24 +658,11 @@ async def _maybe_publish_workflow_start(
     if session.get("_workflow_steps_fp") == steps_fingerprint:
         return
 
-    # Derive a stable sequence_id from the active DTCs so ExplodedView can
-    # resolve the correct disassembly_sequences.json key.  Fall back to a
-    # generic ID (no explosion animation) only when no mapping exists.
-    dtc_codes = state.get("dtc_codes") or []
-    sequence_id = _dtc_to_sequence_id(dtc_codes) or f"wf-{uuid.uuid4().hex[:12]}"
-    if sequence_id.startswith("wf-"):
-        logger.warning(
-            "_maybe_publish_workflow_start: no sequence mapping for DTCs %s — "
-            "3D explosion will not play",
-            [str(d.get("code") if isinstance(d, dict) else d) for d in dtc_codes],
-        )
-
-    session["_workflow_steps_fp"] = steps_fingerprint
-    session["workflow_sequence_id"] = sequence_id
-
-    await bus.publish(
-        "workflow.start",
-        {"session_id": session_id, "steps": steps, "sequence_id": sequence_id},
+    await _publish_workflow_start(
+        session=session,
+        session_id=session_id,
+        state=state,
+        bus=bus,
     )
 
 
@@ -609,6 +735,7 @@ async def handle_user_message(params: dict[str, Any], bus: EventBus) -> dict[str
     state.setdefault("messages", []).append(user_msg)
 
     state, engine_error = await _invoke_engine(state, session_id)
+    await _maybe_write_traces(session_id, state)
     get_session(session_id)["diagnostic_state"] = state
 
     commands = _drain_pending_commands(state)
@@ -750,15 +877,12 @@ async def handle_scan_request(params: dict[str, Any], bus: EventBus) -> dict[str
     if pids:
         state["sensor_readings"] = list(pids)
 
-    codes = [d.get("code", "?") for d in (dtcs or [])]
-    synthetic = (
-        f"Vehicle scanned. {len(dtcs or [])} DTCs found"
-        + (f": {', '.join(codes)}" if codes else "")
-        + ". What caused these fault codes?"
-    )
+    synthetic = f"Scan request received ({scan_type}). Route through scan node."
     state.setdefault("messages", []).append({"role": "user", "content": synthetic})
+    state["next_agent"] = "scan"  # type: ignore[typeddict-item]
 
     state, engine_error = await _invoke_engine(state, session_id)
+    await _maybe_write_traces(session_id, state)
     session["diagnostic_state"] = state
 
     commands = _drain_pending_commands(state)
@@ -808,16 +932,113 @@ async def handle_confirmation_response(
 async def handle_start_repair_workflow(
     params: dict[str, Any], bus: EventBus
 ) -> dict[str, Any]:
-    diagnosis_id = params.get("diagnosis_id", "")
-    session_id = params.get("session_id", "default")
-    await bus.publish(
-        "repair.start",
-        {"diagnosis_id": diagnosis_id, "session_id": session_id},
+    diagnosis_id = str(params.get("diagnosis_id") or "")
+    session_id = str(params.get("session_id") or "default")
+    requested_root_part = str(params.get("root_cause_part_uid") or "").strip() or None
+
+    session = get_session(session_id)
+    state = _diagnostic_state(session_id)
+    diagnoses = state.get("diagnoses") or []
+    selected_diag: dict[str, Any] | None = None
+
+    if diagnosis_id:
+        for d in diagnoses:
+            if str(d.get("id") or "") == diagnosis_id:
+                selected_diag = d
+                break
+        if selected_diag is None:
+            return {
+                "status": "ok",
+                "method": "start_repair_workflow",
+                "diagnosis_id": diagnosis_id,
+                "started": False,
+                "reused_existing": False,
+                "step_count": 0,
+                "sequence_id": session.get("workflow_sequence_id"),
+                "error": {
+                    "code": "invalid_params",
+                    "message": f"unknown diagnosis_id: {diagnosis_id}",
+                },
+            }
+    elif diagnoses:
+        selected_diag = diagnoses[0]
+        diagnosis_id = str(selected_diag.get("id") or "")
+
+    # Ensure troubleshoot runs against the clicked diagnosis.
+    if selected_diag is not None and diagnoses:
+        reordered = [selected_diag, *[d for d in diagnoses if d is not selected_diag]]
+        state["diagnoses"] = reordered
+
+    selected_part_uid = requested_root_part
+    if not selected_part_uid and selected_diag is not None:
+        selected_part_uid = (
+            str(selected_diag.get("root_cause_part_uid") or "").strip() or None
+        )
+        if not selected_part_uid:
+            affected = selected_diag.get("affected_part_uids") or []
+            if isinstance(affected, list) and affected:
+                selected_part_uid = str(affected[0]).strip() or None
+    if selected_part_uid:
+        state["selected_part_uid"] = selected_part_uid
+
+    existing_steps = state.get("repair_steps") or []
+    if isinstance(existing_steps, list) and existing_steps:
+        published = await _publish_workflow_start(
+            session=session,
+            session_id=session_id,
+            state=state,
+            bus=bus,
+        )
+        step_count, sequence_id = published if published else (0, None)
+        return {
+            "status": "ok",
+            "method": "start_repair_workflow",
+            "diagnosis_id": diagnosis_id,
+            "started": True,
+            "reused_existing": True,
+            "step_count": step_count,
+            "sequence_id": sequence_id,
+        }
+
+    if _engine is None:
+        return {
+            "status": "ok",
+            "method": "start_repair_workflow",
+            "diagnosis_id": diagnosis_id,
+            "started": False,
+            "reused_existing": False,
+            "step_count": 0,
+            "sequence_id": None,
+            "error": {"code": "engine_unavailable", "message": "diagnostic engine not configured"},
+        }
+
+    state["next_agent"] = "troubleshoot"  # type: ignore[typeddict-item]
+    state, engine_error = await _invoke_engine(state, session_id)
+    await _maybe_write_traces(session_id, state)
+    session["diagnostic_state"] = state
+
+    commands = _drain_pending_commands(state)
+    ai_response = _build_ai_response(state)
+    for cmd in commands:
+        await bus.publish("bridge.command", cmd)
+    await bus.publish("chat.ai_response", ai_response)
+    published = await _publish_workflow_start(
+        session=session,
+        session_id=session_id,
+        state=state,
+        bus=bus,
     )
+
+    step_count, sequence_id = published if published else (0, None)
     return {
         "status": "ok",
         "method": "start_repair_workflow",
         "diagnosis_id": diagnosis_id,
+        "started": bool(step_count > 0),
+        "reused_existing": False,
+        "step_count": step_count,
+        "sequence_id": sequence_id,
+        "engine_error": engine_error,
     }
 
 
@@ -893,10 +1114,83 @@ async def handle_part_selected(params: dict[str, Any], bus: EventBus) -> dict[st
 
 
 async def handle_feedback(params: dict[str, Any], bus: EventBus) -> dict[str, Any]:
-    diagnosis_id = params.get("diagnosis_id", "")
-    rating = params.get("rating")
+    diagnosis_id = str(params.get("diagnosis_id") or "")
+    rating = int(params.get("rating") or 0)
+    session_id = str(params.get("session_id") or "default")
+    correction: dict[str, Any] | None = params.get("correction")  # type: ignore[assignment]
+
     await bus.publish("feedback.received", {"diagnosis_id": diagnosis_id, "rating": rating})
-    return {"status": "ok", "method": "feedback", "diagnosis_id": diagnosis_id}
+
+    if _kg_bypass_enabled() or _age_client is None:
+        return {"status": "ok", "method": "feedback", "diagnosis_id": diagnosis_id}
+
+    from backend.knowledge_graph.decision_trace import update_outcome
+
+    state = _diagnostic_state(session_id)
+    traces: dict[str, Any] = state.get("diagnosis_traces") or {}  # type: ignore[assignment]
+    meta: dict[str, Any] | None = traces.get(diagnosis_id)
+
+    weight_update: dict[str, Any] = {}
+
+    if meta:
+        trace_id: str = meta["trace_id"]
+        primary_dtc: str | None = meta.get("primary_dtc")
+        part_uid: str | None = meta.get("root_cause_part_uid")
+
+        try:
+            if correction:
+                wrong = str(correction.get("wrong_part_uid") or part_uid or "")
+                correct = str(correction.get("correct_part_uid") or "")
+                reason = str(correction.get("reason") or "")
+                if wrong and correct and primary_dtc:
+                    wrong_w, correct_w = await _bayesian_updater.update_on_correction(
+                        primary_dtc, wrong, correct, trace_id
+                    )
+                    weight_update = {
+                        "dtc_code": primary_dtc,
+                        "wrong_part_uid": wrong,
+                        "wrong_weight": round(wrong_w, 4),
+                        "correct_part_uid": correct,
+                        "correct_weight": round(correct_w, 4),
+                    }
+                await update_outcome(
+                    _age_client, trace_id, "denied", rating / 5.0,
+                    failure_reason=reason,
+                )
+            elif rating >= 4:
+                if primary_dtc and part_uid:
+                    edge = await _bayesian_updater._fetch_edge(primary_dtc, part_uid)
+                    old_w = round(edge[0], 4) if edge else None
+                    new_w = await _bayesian_updater.update_on_confirmation(
+                        primary_dtc, part_uid, trace_id
+                    )
+                    weight_update = {
+                        "dtc_code": primary_dtc,
+                        "part_uid": part_uid,
+                        "old_weight": old_w,
+                        "new_weight": round(new_w, 4),
+                    }
+                await update_outcome(_age_client, trace_id, "confirmed", rating / 5.0)
+            else:
+                if primary_dtc and part_uid:
+                    new_w = await _bayesian_updater.update_on_denial(
+                        primary_dtc, part_uid, trace_id
+                    )
+                    weight_update = {
+                        "dtc_code": primary_dtc,
+                        "part_uid": part_uid,
+                        "new_weight": round(new_w, 4),
+                    }
+                await update_outcome(_age_client, trace_id, "partial", rating / 5.0)
+        except Exception as exc:  # noqa: BLE001 — fail-soft
+            logger.warning("handle_feedback: KG update failed for %s: %s", diagnosis_id, exc)
+
+    return {
+        "status": "ok",
+        "method": "feedback",
+        "diagnosis_id": diagnosis_id,
+        "weight_update": weight_update,
+    }
 
 
 async def dispatch(method: str, params: dict[str, Any], bus: EventBus) -> dict[str, Any]:
