@@ -53,8 +53,17 @@ except ImportError:  # pragma: no cover
         pass
 
 from backend.core.event_bus import EventBus, get_event_bus
+from backend.core.sensor_thresholds import (
+    DEFAULT_SENSOR_THRESHOLDS,
+    load_profile_thresholds,
+)
 from backend.core.state import DiagnosticState, empty_state
 from backend.services.vehicle_service import VehicleProfile, resolve_vehicle_model
+from backend.agents.sensor_agent import (
+    _evaluate_threshold,
+    _find_threshold_entry,
+    _index_thresholds,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -108,6 +117,13 @@ def _kg_bypass_enabled() -> bool:
     )
 
 
+def _runtime_troubleshoot_enabled() -> bool:
+    return (
+        os.getenv("AUTODIAG_RUNTIME_TROUBLESHOOT", "0").strip().lower()
+        in {"1", "true", "yes", "on"}
+    )
+
+
 def inject_simulator_fault(fault_name: str) -> None:
     """Activate a named fault on the simulator (called by the debug endpoint)."""
     _get_simulator().inject_fault(fault_name)
@@ -131,7 +147,9 @@ def get_simulator_dtc_catalog() -> dict[str, Any]:
     sim = _get_simulator()
     return {
         "catalog": sim.get_dtc_catalog_with_active(),
+        "presets": sim.get_dtc_presets(),
         "active_dtcs": sim.get_active_dtcs(),
+        "active_preset_id": sim.get_active_preset_id(),
     }
 
 
@@ -143,7 +161,9 @@ def replace_simulator_dtc_selection(
     active = sim.replace_active_dtcs(stored_codes, pending_codes)
     return {
         "catalog": sim.get_dtc_catalog_with_active(),
+        "presets": sim.get_dtc_presets(),
         "active_dtcs": active,
+        "active_preset_id": sim.get_active_preset_id(),
     }
 
 
@@ -153,26 +173,91 @@ def toggle_simulator_dtc(code: str, status: str, enabled: bool) -> dict[str, Any
     active = sim.toggle_dtc(code, status, enabled)
     return {
         "catalog": sim.get_dtc_catalog_with_active(),
+        "presets": sim.get_dtc_presets(),
         "active_dtcs": active,
+        "active_preset_id": sim.get_active_preset_id(),
     }
 
 
 # ── streaming thresholds ──────────────────────────────────────────────────────
 
-# Lightweight in-bridge threshold check — runs every 500 ms without going
-# through the full sensor agent (which requires sensor_history to be populated).
-_STREAM_THRESHOLDS: dict[str, dict[str, float]] = {
-    "COOLANT_TEMP": {"warn_high": 100.0, "crit_high": 110.0},
-    "RPM":          {"warn_high": 5500.0, "crit_high": 6500.0},
-    "BATTERY":      {"warn_low": 12.0,   "crit_low": 11.5},
-    "FUEL_TRIM":    {"warn_high": 15.0,  "crit_high": 25.0,
-                     "warn_low": -15.0,  "crit_low": -25.0},
-    "ENGINE_LOAD":  {"warn_high": 80.0,  "crit_high": 95.0},
+# The simulator streams friendly names, while vehicle profiles define thresholds
+# against SAE Mode 01 PID codes. Keep the stream translation separate from the
+# threshold source so profile YAML remains the source of truth.
+_STREAM_PID_TO_PROFILE_PID: dict[str, str] = {
+    "ENGINE_LOAD": "04",
+    "COOLANT_TEMP": "05",
+    "FUEL_TRIM": "06",
+    "RPM": "0C",
+    "INTAKE_TEMP": "0F",
+    "MAF": "10",
+    "THROTTLE": "11",
+    "BATTERY": "42",
 }
+_STREAM_THRESHOLDS_SESSION_KEY = "stream_thresholds"
+_STREAM_THRESHOLDS_PROFILE_KEY = "_stream_thresholds_profile_id"
+
+
+def _stream_thresholds_for_session(session: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Return cached stream thresholds for the session's active profile."""
+    profile_id = str(session.get("vehicle_profile_id") or "")
+    cached_profile_id = session.get(_STREAM_THRESHOLDS_PROFILE_KEY)
+    cached_thresholds = session.get(_STREAM_THRESHOLDS_SESSION_KEY)
+    if cached_profile_id == profile_id and isinstance(cached_thresholds, dict):
+        return cached_thresholds
+
+    if not profile_id:
+        logger.warning("Using default thresholds — no vehicle profile loaded")
+        thresholds = DEFAULT_SENSOR_THRESHOLDS
+    else:
+        thresholds = load_profile_thresholds(profile_id)
+
+    session[_STREAM_THRESHOLDS_PROFILE_KEY] = profile_id
+    session[_STREAM_THRESHOLDS_SESSION_KEY] = thresholds
+    return thresholds
+
+
+def _evaluate_stream_thresholds(
+    pids: dict[str, float],
+    session: dict[str, Any],
+) -> tuple[list[str], dict[str, str]]:
+    """Return warning-or-worse stream PIDs and critical alerts by stream PID."""
+    from backend.services.connector.elm327_simulator import _PID_META
+
+    thresholds = _stream_thresholds_for_session(session)
+    if not thresholds:
+        return [], {}
+
+    by_pid, by_name = _index_thresholds(thresholds)
+    anomaly_flags: list[str] = []
+    critical_alerts: dict[str, str] = {}
+
+    for stream_pid, value in pids.items():
+        meta = _PID_META.get(stream_pid, {})
+        reading = {
+            "pid": _STREAM_PID_TO_PROFILE_PID.get(stream_pid, stream_pid),
+            "name": meta.get("name", stream_pid),
+            "value": value,
+            "unit": meta.get("unit", ""),
+        }
+        entry = _find_threshold_entry(reading, by_pid, by_name)
+        if entry is None:
+            continue
+        anomaly = _evaluate_threshold(reading, float(value), entry)
+        if anomaly is None:
+            continue
+        anomaly_flags.append(stream_pid)
+        if anomaly.get("severity") == "critical":
+            unit = str(anomaly.get("unit") or meta.get("unit") or "")
+            name = str(anomaly.get("name") or meta.get("name") or stream_pid)
+            critical_alerts[stream_pid] = f"{name} {value:.1f}{unit} (critical)"
+
+    return anomaly_flags, critical_alerts
 
 
 def _check_stream_thresholds(
     pids: dict[str, float],
+    session: dict[str, Any],
 ) -> tuple[list[str], list[str]]:
     """Return (anomaly_pid_list, critical_alert_strings).
 
@@ -180,41 +265,15 @@ def _check_stream_thresholds(
     critical_alert_strings — human-readable strings for newly-critical PIDs
         (caller is responsible for deduplication across ticks).
     """
-    from backend.services.connector.elm327_simulator import _PID_META
-
-    anomaly_flags: list[str] = []
-    critical_alerts: list[str] = []
-
-    for pid, value in pids.items():
-        thresholds = _STREAM_THRESHOLDS.get(pid)
-        if thresholds is None:
-            continue
-
-        is_crit = (
-            ("crit_high" in thresholds and value > thresholds["crit_high"])
-            or ("crit_low" in thresholds and value < thresholds["crit_low"])
-        )
-        is_warn = (
-            ("warn_high" in thresholds and value > thresholds["warn_high"])
-            or ("warn_low" in thresholds and value < thresholds["warn_low"])
-        )
-
-        if is_crit or is_warn:
-            anomaly_flags.append(pid)
-
-        if is_crit:
-            meta = _PID_META.get(pid, {})
-            unit = meta.get("unit", "")
-            name = meta.get("name", pid)
-            critical_alerts.append(f"{name} {value:.1f}{unit} (critical)")
-
-    return anomaly_flags, critical_alerts
+    anomaly_flags, critical_alerts = _evaluate_stream_thresholds(pids, session)
+    return anomaly_flags, list(critical_alerts.values())
 
 
 # ── sensor stream background task ─────────────────────────────────────────────
 
 async def _sensor_stream_loop(
     send_q: "asyncio.Queue[dict[str, Any] | None]",
+    session_id_ref: dict[str, str] | None = None,
     interval: float = 0.5,
 ) -> None:
     """Push ``update_sensors`` notifications every ``interval`` seconds.
@@ -237,27 +296,24 @@ async def _sensor_stream_loop(
             continue
 
         ts = time.time()
-        anomaly_flags, all_crit_alerts = _check_stream_thresholds(raw_pids)
+        session_id = (session_id_ref or {}).get("session_id", "default")
+        session = get_session(session_id)
+        anomaly_flags, critical_alerts_by_pid = _evaluate_stream_thresholds(
+            raw_pids,
+            session,
+        )
 
         # Only emit a chat alert when a PID *enters* critical state
-        current_crit = {
-            pid for pid in anomaly_flags
-            if _STREAM_THRESHOLDS.get(pid, {}).get("crit_high") is not None
-            or _STREAM_THRESHOLDS.get(pid, {}).get("crit_low") is not None
-        }
+        current_crit = set(critical_alerts_by_pid)
         new_crit_pids = current_crit - prev_crit_pids
         prev_crit_pids = current_crit
 
         # Build chat alerts only for newly-critical PIDs
-        critical_alerts: list[str] = []
-        if new_crit_pids:
-            for pid, value in raw_pids.items():
-                if pid not in new_crit_pids:
-                    continue
-                meta = _PID_META.get(pid, {})
-                critical_alerts.append(
-                    f"{meta.get('name', pid)} {value:.1f}{meta.get('unit', '')} (critical)"
-                )
+        critical_alerts = [
+            critical_alerts_by_pid[pid]
+            for pid in raw_pids
+            if pid in new_crit_pids and pid in critical_alerts_by_pid
+        ]
 
         pid_readings = [
             {
@@ -349,6 +405,7 @@ KNOWN_METHODS = frozenset({
     "confirmation_response",
     "start_repair_workflow",
     "step_outcome",
+    "repair_completed",
 })
 
 
@@ -457,8 +514,21 @@ def _fallback_ai_text(
     diagnoses: list[dict[str, Any]],
     repair_steps: list[dict[str, Any]],
     next_agent: Any,
+    rul_estimates: list[dict[str, Any]] | None = None,
 ) -> str:
     """Build deterministic assistant text when no LLM-authored message exists."""
+    if rul_estimates:
+        visible = [
+            e for e in rul_estimates if float(e.get("confidence", 0.0) or 0.0) >= 0.60
+        ]
+        if visible:
+            weakest = min(visible, key=lambda e: float(e.get("health_score", 1.0) or 1.0))
+            return (
+                f"RUL forecast updated for {len(visible)} component"
+                f"{'' if len(visible) == 1 else 's'}. "
+                f"Lowest health: {weakest.get('component', 'component')} "
+                f"at {float(weakest.get('health_score', 0.0) or 0.0) * 100:.0f}%."
+            )
     if diagnoses:
         top = diagnoses[0]
         summary = (
@@ -495,9 +565,12 @@ def _build_ai_response(state: DiagnosticState) -> dict[str, Any]:
     diagnoses = state.get("diagnoses") or []
     top = diagnoses[0] if diagnoses else None
     repair_steps = state.get("repair_steps") or []
+    rul_estimates = state.get("rul_estimates") or []
     text = str(assistant.get("content") or "").strip()
     if not text:
-        text = _fallback_ai_text(diagnoses, repair_steps, state.get("next_agent"))
+        text = _fallback_ai_text(
+            diagnoses, repair_steps, state.get("next_agent"), rul_estimates
+        )
     return {
         "text": text,
         "confidence": float(top.get("confidence", 0.0)) if top else 0.0,
@@ -520,6 +593,7 @@ def _build_ai_response(state: DiagnosticState) -> dict[str, Any]:
         ],
         "citations": assistant.get("citations") or [],
         "repair_steps": repair_steps,
+        "rul_estimates": rul_estimates,
         "next_agent": state.get("next_agent"),
     }
 
@@ -605,7 +679,13 @@ def _dtc_to_sequence_id(dtc_codes: list[Any]) -> str | None:
     return None
 
 
-def _resolve_sequence_id(session: dict[str, Any], state: DiagnosticState) -> str:
+def _resolve_sequence_id(session: dict[str, Any], state: DiagnosticState) -> str | None:
+    if _runtime_troubleshoot_enabled():
+        # Runtime troubleshoot carries per-step motion payloads, so a static
+        # sequence_id is optional and usually omitted.
+        session["workflow_sequence_id"] = None
+        return None
+
     existing = session.get("workflow_sequence_id")
     if isinstance(existing, str) and existing.strip():
         return existing
@@ -628,7 +708,7 @@ async def _publish_workflow_start(
     session_id: str,
     state: DiagnosticState,
     bus: EventBus,
-) -> tuple[int, str] | None:
+) -> tuple[int, str | None] | None:
     steps = state.get("repair_steps") or []
     if not isinstance(steps, list) or not steps:
         return None
@@ -637,7 +717,12 @@ async def _publish_workflow_start(
     session["_workflow_steps_fp"] = json.dumps(steps, sort_keys=True, default=str)
     await bus.publish(
         "workflow.start",
-        {"session_id": session_id, "steps": steps, "sequence_id": sequence_id},
+        {
+            "session_id": session_id,
+            "steps": steps,
+            "sequence_id": sequence_id,
+            "diagnosis_id": state.get("active_repair_diagnosis_id") or "",
+        },
     )
     return len(steps), sequence_id
 
@@ -808,6 +893,7 @@ async def handle_scan_request(params: dict[str, Any], bus: EventBus) -> dict[str
                 session["vehicle"] = payload
                 session["vin"] = vin
                 session["vehicle_profile_id"] = profile.id
+                _stream_thresholds_for_session(session)
                 await bus.publish("vehicle.resolved", payload)
                 result["vehicle"] = payload
                 result["set_vehicle"] = {"vehicle_id": profile.id, "vin": vin}
@@ -982,7 +1068,10 @@ async def handle_start_repair_workflow(
         state["selected_part_uid"] = selected_part_uid
 
     existing_steps = state.get("repair_steps") or []
-    if isinstance(existing_steps, list) and existing_steps:
+    active_diag = state.get("active_repair_diagnosis_id")
+
+    if isinstance(existing_steps, list) and existing_steps and active_diag == diagnosis_id:
+        # Same diagnosis — safe to reuse cached steps.
         published = await _publish_workflow_start(
             session=session,
             session_id=session_id,
@@ -1000,6 +1089,12 @@ async def handle_start_repair_workflow(
             "sequence_id": sequence_id,
         }
 
+    # Different diagnosis (or no existing steps) — clear stale repair state before generating.
+    if isinstance(existing_steps, list) and existing_steps:
+        state["repair_steps"] = []
+        state["active_repair_diagnosis_id"] = None
+        session["diagnostic_state"] = state
+
     if _engine is None:
         return {
             "status": "ok",
@@ -1014,6 +1109,7 @@ async def handle_start_repair_workflow(
 
     state["next_agent"] = "troubleshoot"  # type: ignore[typeddict-item]
     state, engine_error = await _invoke_engine(state, session_id)
+    state["active_repair_diagnosis_id"] = diagnosis_id
     await _maybe_write_traces(session_id, state)
     session["diagnostic_state"] = state
 
@@ -1193,6 +1289,53 @@ async def handle_feedback(params: dict[str, Any], bus: EventBus) -> dict[str, An
     }
 
 
+async def handle_repair_completed(
+    params: dict[str, Any], bus: EventBus
+) -> dict[str, Any]:
+    """Record holistic repair-session outcome and close the episodic trace.
+
+    Called once by the frontend when all workflow steps are finished.  Updates
+    the AGE episodic trace with the overall outcome score so the Bayesian KG
+    has a session-level signal in addition to the per-step ``step_outcome``
+    messages.
+
+    Args:
+        params: JSON-RPC params containing ``session_id``, ``diagnosis_id``,
+            ``outcome`` (``"success"`` | ``"partial"`` | ``"failed"``), and
+            ``step_outcomes`` (list of ``{index, outcome}`` dicts).
+        bus: The session event bus.
+
+    Returns:
+        Acknowledgement dict with ``status``, ``diagnosis_id``, and
+        ``outcome``.
+    """
+    session_id = str(params.get("session_id") or "default")
+    diagnosis_id = str(params.get("diagnosis_id") or "")
+    outcome = str(params.get("outcome") or "success")
+
+    _SCORE_MAP: dict[str, float] = {"success": 1.0, "partial": 0.5, "failed": 0.0}
+    score = _SCORE_MAP.get(outcome, 0.5)
+
+    await bus.publish("repair.completed", {"diagnosis_id": diagnosis_id, "outcome": outcome})
+
+    if not _kg_bypass_enabled() and _age_client is not None:
+        from backend.knowledge_graph.decision_trace import update_outcome  # noqa: PLC0415
+
+        state = _diagnostic_state(session_id)
+        traces: dict[str, Any] = state.get("diagnosis_traces") or {}
+        meta: dict[str, Any] | None = traces.get(diagnosis_id)
+        if meta:
+            try:
+                await update_outcome(_age_client, meta["trace_id"], outcome, score)
+            except Exception as exc:  # noqa: BLE001 — fail-soft
+                logger.warning(
+                    "handle_repair_completed: trace update failed for %s: %s",
+                    diagnosis_id, exc,
+                )
+
+    return {"status": "ok", "diagnosis_id": diagnosis_id, "outcome": outcome}
+
+
 async def dispatch(method: str, params: dict[str, Any], bus: EventBus) -> dict[str, Any]:
     match method:
         case "user_message":
@@ -1209,6 +1352,8 @@ async def dispatch(method: str, params: dict[str, Any], bus: EventBus) -> dict[s
             return await handle_start_repair_workflow(params, bus)
         case "step_outcome":
             return await handle_step_outcome(params, bus)
+        case "repair_completed":
+            return await handle_repair_completed(params, bus)
         case _:
             raise KeyError(method)
 
@@ -1268,6 +1413,9 @@ async def websocket_endpoint(ws: WebSocket) -> None:
 
     # None is the sentinel that stops the drain loop
     send_q: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+    session_id_ref = {
+        "session_id": str(ws.query_params.get("session_id") or "default")
+    }
 
     async def _on_ai_response(_subject: str, payload: dict[str, Any]) -> None:
         await send_q.put({"jsonrpc": "2.0", "method": "ai_response", "params": payload})
@@ -1310,11 +1458,18 @@ async def websocket_endpoint(ws: WebSocket) -> None:
                 return
 
     drain_task = asyncio.create_task(_drain())
-    sensor_task = asyncio.create_task(_sensor_stream_loop(send_q))
+    sensor_task = asyncio.create_task(_sensor_stream_loop(send_q, session_id_ref))
 
     try:
         while True:
             raw = await ws.receive_text()
+            try:
+                frame = json.loads(raw)
+                params = frame.get("params") if isinstance(frame, dict) else None
+                if isinstance(params, dict) and params.get("session_id"):
+                    session_id_ref["session_id"] = str(params["session_id"])
+            except Exception:  # noqa: BLE001
+                pass
             response = await handle_message(raw, bus)
             await send_q.put(response)
     except WebSocketDisconnect:
