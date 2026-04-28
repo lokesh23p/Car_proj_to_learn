@@ -195,9 +195,18 @@ export function useBridge(): void {
           : undefined,
       });
       if (Array.isArray(params.diagnoses) && params.diagnoses.length > 0) {
-        setDiagnoses(params.diagnoses as Diagnosis[]);
+        const incoming = params.diagnoses as Diagnosis[];
+        // Preserve client-side status (resolved/in_repair/rejected) — the server
+        // never serialises it, so a plain setDiagnoses would wipe it on every
+        // ai_response that arrives during a repair workflow.
+        const current = useSessionStore.getState().diagnoses;
+        const merged = incoming.map((d) => {
+          const prev = current.find((e) => e.id === d.id);
+          return prev?.status ? { ...d, status: prev.status } : d;
+        });
+        setDiagnoses(merged);
         setAssistantMode("diagnoses");
-        const primary = params.diagnoses[0] as Diagnosis;
+        const primary = incoming[0];
         const uids =
           primary.affectedPartUids ??
           (primary.rootCausePartUid ? [primary.rootCausePartUid] : []);
