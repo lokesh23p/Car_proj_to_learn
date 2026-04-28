@@ -1,9 +1,28 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { useSessionStore, type RepairStep } from "@/store/sessionStore";
+import { useSessionStore, type RepairStep, type DiagnosisStatus } from "@/store/sessionStore";
 import { useSceneStore } from "@/store/sceneStore";
 import { sendBridge } from "@/hooks/useBridge";
+
+function hasMotion(step: RepairStep): boolean {
+  return Array.isArray(step.motion) && step.motion.length > 0;
+}
+
+export function computeExplodeProgress(
+  steps: RepairStep[],
+  activeStep: number,
+): number | null {
+  if (activeStep < 1 || steps.length === 0) return null;
+  let count = 0;
+  for (const step of steps) {
+    if (step.index > activeStep) break;
+    if (step["3d_action"] === "explode" && hasMotion(step)) {
+      count += 1;
+    }
+  }
+  return count > 0 ? count : null;
+}
 
 // ─── sub-components ──────────────────────────────────────────────────
 
@@ -93,16 +112,19 @@ function RepairFeedbackRow({
 }) {
   const [voted, setVoted] = useState<"up" | "down" | null>(null);
   const sessionId = useSessionStore((s) => s.sessionId);
+  const updateDiagnosisStatus = useSessionStore((s) => s.updateDiagnosisStatus);
 
   const vote = (success: boolean) => {
     if (voted) return;
     const rating = success ? 5 : 2;
+    const nextStatus: DiagnosisStatus = success ? "resolved" : "rejected";
     setVoted(success ? "up" : "down");
     sendBridge("feedback", {
       diagnosis_id: diagnosisId,
       rating,
       session_id: sessionId,
     }).catch(() => {});
+    updateDiagnosisStatus(diagnosisId, nextStatus);
     onVoted();
   };
 
@@ -188,7 +210,13 @@ export function WorkflowPanel() {
   const isActive      = useSessionStore((s) => s.isWorkflowActive);
   const sequenceId    = useSessionStore((s) => s.workflowSequenceId);
   const sessionId     = useSessionStore((s) => s.sessionId);
-  const primaryDiagnosisId = useSessionStore((s) => s.diagnoses[0]?.id);
+  const primaryDiagnosisId = useSessionStore(
+    (s) => s.workflowDiagnosisId ?? s.diagnoses[0]?.id,
+  );
+  const currentDiagnosis = useSessionStore(
+    (s) => s.diagnoses.find((d) => d.id === (s.workflowDiagnosisId ?? s.diagnoses[0]?.id)),
+  );
+  const primaryDtcCode = currentDiagnosis?.evidence?.[0]?.match(/^([A-Z]\d{4})/)?.[1] ?? null;
   const advanceStep   = useSessionStore((s) => s.advanceStep);
   const retreatStep   = useSessionStore((s) => s.retreatStep);
   const updateOutcome = useSessionStore((s) => s.updateStepOutcome);
@@ -207,6 +235,7 @@ export function WorkflowPanel() {
   // Current step data (null between steps or when inactive)
   const currentStep: RepairStep | undefined = steps.find((s) => s.index === activeStep);
   const isLastStep = activeStep === steps.length;
+  const explodeProgress = computeExplodeProgress(steps, activeStep);
 
   // ── 3D orchestration when step changes ──────────────────────
   useEffect(() => {
@@ -214,8 +243,11 @@ export function WorkflowPanel() {
     // (non-exploded, no highlights) instead of re-applying last-step visuals.
     if (!isActive || !currentStep || showCompletion) return;
 
-    // Drive explode view up to current step.
-    setExplodedStep(activeStep, sequenceId ?? undefined);
+    // Only advance disassembly on explode-eligible steps.
+    setExplodedStep(explodeProgress, sequenceId ?? undefined);
+
+    // Keep highlights step-scoped: clear previous step highlights first.
+    clearHighlights();
 
     // Highlight + focus part for this step in 3D.
     if (currentStep.part_uids.length > 0) {
@@ -223,8 +255,8 @@ export function WorkflowPanel() {
       focusPart(currentStep.part_uids[0]);
     }
   }, [
-    isActive, activeStep, currentStep, sequenceId, showCompletion,
-    setExplodedStep, highlightParts, focusPart,
+    isActive, activeStep, currentStep, sequenceId, showCompletion, explodeProgress,
+    setExplodedStep, clearHighlights, highlightParts, focusPart,
   ]);
 
   // ── cleanup when panel closes ────────────────────────────────
@@ -236,7 +268,20 @@ export function WorkflowPanel() {
   const handleComplete = useCallback(() => {
     cleanupScene();
     setShowCompletion(true);
-  }, [cleanupScene]);
+
+    if (primaryDiagnosisId) {
+      const outcomes = steps.map((s) => s.outcome ?? "pass");
+      const overall = outcomes.includes("fail") ? "failed"
+                    : outcomes.includes("skip") ? "partial"
+                    : "success";
+      sendBridge("repair_completed", {
+        session_id: sessionId,
+        diagnosis_id: primaryDiagnosisId,
+        outcome: overall,
+        step_outcomes: steps.map((s) => ({ index: s.index, outcome: s.outcome ?? "pass" })),
+      }).catch((e) => console.warn("[workflow] repair_completed send failed:", e));
+    }
+  }, [cleanupScene, primaryDiagnosisId, sessionId, steps]);
 
   const handleDismiss = useCallback(() => {
     cleanupScene();
@@ -366,9 +411,19 @@ export function WorkflowPanel() {
             <svg className="h-4 w-4 shrink-0 text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M11.42 15.17L17.25 21A2.652 2.652 0 0021 17.25l-5.877-5.877M11.42 15.17l2.496-3.03c.317-.384.74-.626 1.208-.766M11.42 15.17l-4.655 5.653a2.548 2.548 0 11-3.586-3.586l6.837-5.63m5.108-.233c.55-.164 1.163-.188 1.743-.14a4.5 4.5 0 004.486-6.336l-3.276 3.277a3.004 3.004 0 01-2.25-2.25l3.276-3.276a4.5 4.5 0 00-6.336 4.486c.091 1.076-.071 2.264-.904 2.95l-.102.085m-1.745 1.437L5.909 7.5H4.5L2.25 3.75l1.5-1.5L7.5 4.5v1.409l4.26 4.26m-1.745 1.437l1.745-1.437m6.615 8.206L15.75 15.75M4.867 19.125h.008v.008h-.008v-.008z" />
             </svg>
-            <span className="truncate text-xs font-semibold text-neutral-200">
-              Repair Workflow — Step {activeStep} / {steps.length}
-            </span>
+            <div className="flex min-w-0 flex-col">
+              <span className="truncate text-xs font-semibold text-neutral-200">
+                Repair Workflow — Step {activeStep} / {steps.length}
+              </span>
+              {currentDiagnosis && (
+                <span className="flex items-center gap-1 truncate text-[10px] text-neutral-400">
+                  {primaryDtcCode && (
+                    <span className="font-mono text-blue-400">{primaryDtcCode}</span>
+                  )}
+                  <span className="truncate">{currentDiagnosis.summary}</span>
+                </span>
+              )}
+            </div>
           </div>
           <div className="flex items-center gap-3">
             <span className="text-[10px] text-neutral-500">{remainingMin} min left</span>
