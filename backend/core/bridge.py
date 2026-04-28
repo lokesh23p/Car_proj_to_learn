@@ -1318,10 +1318,26 @@ async def handle_repair_completed(
 
     await bus.publish("repair.completed", {"diagnosis_id": diagnosis_id, "outcome": outcome})
 
+    # Clear per-diagnosis repair state so the next repair request starts fresh.
+    state = _diagnostic_state(session_id)
+    if state.get("active_repair_diagnosis_id") == diagnosis_id:
+        state["repair_steps"] = []
+        state["active_repair_diagnosis_id"] = None
+        get_session(session_id)["diagnostic_state"] = state
+
+    # Push resolved/rejected status to the client immediately.
+    client_status = "resolved" if outcome in ("success", "partial") else "rejected"
+    await bus.publish(
+        "bridge.command",
+        {
+            "method": "diagnosis_status_updated",
+            "params": {"diagnosis_id": diagnosis_id, "status": client_status},
+        },
+    )
+
     if not _kg_bypass_enabled() and _age_client is not None:
         from backend.knowledge_graph.decision_trace import update_outcome  # noqa: PLC0415
 
-        state = _diagnostic_state(session_id)
         traces: dict[str, Any] = state.get("diagnosis_traces") or {}
         meta: dict[str, Any] | None = traces.get(diagnosis_id)
         if meta:
