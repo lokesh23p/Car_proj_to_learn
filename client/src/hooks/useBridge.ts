@@ -7,9 +7,16 @@ import {
   type ConfirmationAlternative,
   type DetectedDTC,
   type Diagnosis,
+  type DiagnosisStatus,
   type RepairStep,
 } from "@/store/sessionStore";
-import { useTelemetryStore, type PidReading } from "@/store/telemetryStore";
+import {
+  useTelemetryStore,
+  type PidReading,
+  type RulEstimate,
+  type RulTrend,
+} from "@/store/telemetryStore";
+import { visibleRulEstimates } from "@/components/twin/rulOverlay";
 
 const WS_URL = process.env.NEXT_PUBLIC_WS_URL ?? "ws://localhost:8765/ws";
 const INITIAL_BACKOFF_MS = 500;
@@ -81,6 +88,42 @@ function normalizeDtcList(input: unknown): DetectedDTC[] {
   return out;
 }
 
+function normalizeRulEstimate(input: unknown): RulEstimate | null {
+  if (!input || typeof input !== "object") return null;
+  const src = input as Record<string, unknown>;
+  const partUid = String(src.part_uid ?? src.partUid ?? "").trim();
+  if (!partUid) return null;
+  const trend = String(src.degradation_trend ?? src.degradationTrend ?? "insufficient_data");
+  const degradationTrend: RulTrend =
+    trend === "stable" || trend === "degrading" || trend === "critical"
+      ? trend
+      : "insufficient_data";
+
+  return {
+    partUid,
+    component: String(src.component ?? ""),
+    subsystem: String(src.subsystem ?? ""),
+    healthScore: Number(src.health_score ?? src.healthScore ?? 1),
+    rulHours: Number(src.rul_hours ?? src.rulHours ?? 0),
+    confidence: Number(src.confidence ?? 0),
+    degradationTrend,
+    nextServiceRecommendation: String(
+      src.next_service_recommendation ?? src.nextServiceRecommendation ?? "",
+    ),
+    model: String(src.model ?? ""),
+  };
+}
+
+function normalizeRulEstimates(input: unknown): RulEstimate[] {
+  if (!Array.isArray(input)) return [];
+  const out: RulEstimate[] = [];
+  for (const item of input) {
+    const estimate = normalizeRulEstimate(item);
+    if (estimate) out.push(estimate);
+  }
+  return out;
+}
+
 /**
  * Send a JSON-RPC 2.0 request over the active bridge socket.
  * Resolves with the matching response or rejects on timeout / disconnect.
@@ -117,17 +160,21 @@ export function useBridge(): void {
   const addMessage = useSessionStore((s) => s.addMessage);
   const addDiagnosis = useSessionStore((s) => s.addDiagnosis);
   const setDiagnoses = useSessionStore((s) => s.setDiagnoses);
+  const setAssistantMode = useSessionStore((s) => s.setAssistantMode);
   const addDtc = useSessionStore((s) => s.addDtc);
   const setDtcs = useSessionStore((s) => s.setDtcs);
   const setScanProgress = useSessionStore((s) => s.setScanProgress);
   const setRequestConfirmation = useSessionStore((s) => s.setRequestConfirmation);
   const setEscalationStatus = useSessionStore((s) => s.setEscalationStatus);
   const setWorkflow = useSessionStore((s) => s.setWorkflow);
+  const setWorkflowDiagnosisId = useSessionStore((s) => s.setWorkflowDiagnosisId);
+  const updateDiagnosisStatus = useSessionStore((s) => s.updateDiagnosisStatus);
   const queueCommand = useSceneStore((s) => s.queueCommand);
   const highlightParts = useSceneStore((s) => s.highlightParts);
   const setPid = useTelemetryStore((s) => s.setPid);
   const setPidValues = useTelemetryStore((s) => s.setPidValues);
   const setAnomalyFlags = useTelemetryStore((s) => s.setAnomalyFlags);
+  const setRulEstimates = useTelemetryStore((s) => s.setRulEstimates);
   const addAnomaly = useTelemetryStore((s) => s.addAnomaly);
 
   const backoffRef = useRef(INITIAL_BACKOFF_MS);
@@ -149,6 +196,7 @@ export function useBridge(): void {
       });
       if (Array.isArray(params.diagnoses) && params.diagnoses.length > 0) {
         setDiagnoses(params.diagnoses as Diagnosis[]);
+        setAssistantMode("diagnoses");
         const primary = params.diagnoses[0] as Diagnosis;
         const uids =
           primary.affectedPartUids ??
@@ -158,7 +206,7 @@ export function useBridge(): void {
         }
       }
     },
-    [addMessage, setDiagnoses, highlightParts],
+    [addMessage, setDiagnoses, setAssistantMode, highlightParts],
   );
 
   const queueSceneCommand = useCallback(
@@ -205,8 +253,23 @@ export function useBridge(): void {
       if (method === "clear_highlights") {
         queueCommand({ method: "clear_highlights", params: {} });
       }
+
+      if (method === "show_rul_overlay") {
+        const estimates = normalizeRulEstimates(p.estimates);
+        setRulEstimates(estimates);
+        queueCommand({
+          method: "show_rul_overlay",
+          params: {
+            estimates: visibleRulEstimates(estimates).map((estimate) => ({
+              partUid: estimate.partUid,
+              healthScore: estimate.healthScore,
+              confidence: estimate.confidence,
+            })),
+          },
+        });
+      }
     },
-    [queueCommand],
+    [queueCommand, setRulEstimates],
   );
 
   const handleIncoming = useCallback(
@@ -279,6 +342,21 @@ export function useBridge(): void {
           queueCommand({ method: "clear_highlights", params: {} });
           break;
         }
+        case "show_rul_overlay": {
+          const estimates = normalizeRulEstimates(params.estimates);
+          setRulEstimates(estimates);
+          queueCommand({
+            method: "show_rul_overlay",
+            params: {
+              estimates: visibleRulEstimates(estimates).map((estimate) => ({
+                partUid: estimate.partUid,
+                healthScore: estimate.healthScore,
+                confidence: estimate.confidence,
+              })),
+            },
+          });
+          break;
+        }
         case "ai_response": {
           applyAiResponse(params);
           break;
@@ -292,6 +370,9 @@ export function useBridge(): void {
           setScanProgress(null);
           if (Array.isArray(params.dtcs) && params.dtcs.length > 0) {
             setDtcs(normalizeDtcList(params.dtcs));
+          }
+          if (useSessionStore.getState().diagnoses.length > 0) {
+            setAssistantMode("diagnoses");
           }
           const count = Array.isArray(params.dtcs) ? params.dtcs.length : 0;
           addMessage({
@@ -362,7 +443,14 @@ export function useBridge(): void {
             : [];
           const sequenceId =
             typeof params.sequence_id === "string" ? params.sequence_id : null;
-          if (steps.length > 0) setWorkflow(steps, sequenceId);
+          const diagnosisId =
+            typeof params.diagnosis_id === "string" && params.diagnosis_id
+              ? params.diagnosis_id
+              : null;
+          if (steps.length > 0) {
+            setWorkflow(steps, sequenceId);
+            if (diagnosisId) setWorkflowDiagnosisId(diagnosisId);
+          }
           break;
         }
         case "request_confirmation": {
@@ -373,16 +461,32 @@ export function useBridge(): void {
           });
           break;
         }
+        case "diagnosis_status_updated": {
+          const diagId =
+            typeof params.diagnosis_id === "string" ? params.diagnosis_id : null;
+          const validStatuses: DiagnosisStatus[] = [
+            "active",
+            "in_repair",
+            "resolved",
+            "rejected",
+          ];
+          const rawStatus = params.status;
+          const status = validStatuses.includes(rawStatus as DiagnosisStatus)
+            ? (rawStatus as DiagnosisStatus)
+            : null;
+          if (diagId && status) updateDiagnosisStatus(diagId, status);
+          break;
+        }
         default:
           console.warn("[bridge] unknown server method", method, params);
       }
     },
     [
       queueCommand, highlightParts,
-      addMessage, addDiagnosis, setDiagnoses, addDtc, setDtcs,
+      addMessage, addDiagnosis, setDiagnoses, setAssistantMode, addDtc, setDtcs,
       setScanProgress, setRequestConfirmation, setEscalationStatus,
-      setWorkflow,
-      setPid, setPidValues, setAnomalyFlags, addAnomaly,
+      setWorkflow, setWorkflowDiagnosisId, updateDiagnosisStatus,
+      setPid, setPidValues, setAnomalyFlags, setRulEstimates, addAnomaly,
       applyAiResponse,
       queueSceneCommand,
     ],
