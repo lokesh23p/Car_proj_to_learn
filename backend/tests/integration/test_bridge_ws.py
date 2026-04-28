@@ -186,6 +186,44 @@ class TestWebSocketBridge:
             r = self._recv_response(ws, 9)
         assert r["result"]["diagnosis_id"] == "d-1"
 
+    def test_repair_completed_round_trip(self, client: TestClient) -> None:
+        with client.websocket_connect("/ws") as ws:
+            ws.send_text(json.dumps({
+                "jsonrpc": "2.0",
+                "method": "repair_completed",
+                "params": {
+                    "diagnosis_id": "diag-test-1",
+                    "outcome": "success",
+                    "session_id": "sess-test",
+                    "step_outcomes": [{"index": 1, "outcome": "pass"}],
+                },
+                "id": 20,
+            }))
+            r = self._recv_response(ws, 20)
+        assert r["result"]["status"] == "ok"
+        assert r["result"]["diagnosis_id"] == "diag-test-1"
+        assert r["result"]["outcome"] == "success"
+
+    def test_repair_completed_partial_outcome(self, client: TestClient) -> None:
+        with client.websocket_connect("/ws") as ws:
+            ws.send_text(json.dumps({
+                "jsonrpc": "2.0",
+                "method": "repair_completed",
+                "params": {
+                    "diagnosis_id": "diag-test-2",
+                    "outcome": "partial",
+                    "session_id": "sess-test",
+                    "step_outcomes": [
+                        {"index": 1, "outcome": "pass"},
+                        {"index": 2, "outcome": "skip"},
+                    ],
+                },
+                "id": 21,
+            }))
+            r = self._recv_response(ws, 21)
+        assert r["result"]["status"] == "ok"
+        assert r["result"]["outcome"] == "partial"
+
     def test_multiple_messages_on_same_connection(self, client: TestClient) -> None:
         with client.websocket_connect("/ws") as ws:
             for i in range(3):
@@ -228,6 +266,7 @@ class TestWebSocketBridge:
                     "outcome": None,
                 }
             ],
+            "active_repair_diagnosis_id": "d-1",
             "pending_commands": [],
             "messages": [],
             "audit_log": [],
@@ -343,6 +382,76 @@ class TestWebSocketBridge:
         finally:
             bridge_mod.SESSION_STORE.clear()
             bridge_mod.set_engine(None)
+
+    def test_start_repair_workflow_runtime_mode_omits_sequence_id(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        class FakeEngine:
+            async def ainvoke(self, state: dict, config: object | None = None) -> dict:
+                state["repair_steps"] = [
+                    {
+                        "index": 1,
+                        "instruction": "Remove coil.",
+                        "tools": ["10mm socket"],
+                        "torque_nm": 10,
+                        "warning": None,
+                        "estimated_minutes": 3,
+                        "part_uids": ["PWR.ENG.IGN.CYLHEAD.COIL.CYL1"],
+                        "3d_action": "explode",
+                        "motion": [
+                            {
+                                "part_uid": "PWR.ENG.IGN.CYLHEAD.COIL.CYL1",
+                                "removal_axis": [0.0, 1.0, 0.0],
+                                "explosion_distance": 0.18,
+                            }
+                        ],
+                        "outcome": None,
+                    }
+                ]
+                state["next_agent"] = "END"
+                state.setdefault("pending_commands", [])
+                return state
+
+        monkeypatch.setenv("AUTODIAG_RUNTIME_TROUBLESHOOT", "1")
+        session_id = "sess-repair-runtime"
+        bridge_mod.SESSION_STORE.clear()
+        bridge_mod.set_engine(FakeEngine())
+        bridge_mod.get_session(session_id)["diagnostic_state"] = {
+            "session_id": session_id,
+            "diagnoses": [
+                {
+                    "id": "d-1",
+                    "cause": "Ignition coil fault",
+                    "confidence": 0.9,
+                    "affected_part_uids": ["PWR.ENG.IGN.CYLHEAD.COIL.CYL1"],
+                    "root_cause_part_uid": "PWR.ENG.IGN.CYLHEAD.COIL.CYL1",
+                }
+            ],
+            "dtc_codes": [{"code": "P0301"}],
+            "repair_steps": [],
+            "pending_commands": [],
+            "messages": [],
+            "audit_log": [],
+            "feedback_history": [],
+            "next_agent": "END",
+        }
+
+        try:
+            with client.websocket_connect("/ws") as ws:
+                ws.send_text(json.dumps({
+                    "jsonrpc": "2.0",
+                    "method": "start_repair_workflow",
+                    "params": {"session_id": session_id, "diagnosis_id": "d-1"},
+                    "id": "start-runtime-1",
+                }))
+                response = self._recv_response(ws, "start-runtime-1")
+        finally:
+            bridge_mod.SESSION_STORE.clear()
+            bridge_mod.set_engine(None)
+
+        result = response["result"]
+        assert result["started"] is True
+        assert result["sequence_id"] is None
 
     def test_start_repair_workflow_unknown_diagnosis_is_safe(self, client: TestClient) -> None:
         session_id = "sess-repair-invalid"
@@ -468,3 +577,93 @@ class TestEventBusFanout:
         await bus.publish("s", {})         # must not raise
 
         assert good == [1]
+
+
+class TestMultiDiagnosisRepair:
+    """End-to-end: repair workflow correctly scopes to each diagnosis card."""
+
+    def setup_method(self) -> None:
+        bridge_mod.SESSION_STORE.clear()
+
+    DIAG_1: dict = {
+        "id": "diag-001",
+        "summary": "Oil pressure sensor failure",
+        "root_cause_part_uid": "PWR.ENG.OIL.SENSOR",
+        "confidence": 0.87,
+        "evidence": ["P0520 critical"],
+        "alternatives": [],
+        "recommended_action": "Replace oil pressure sensor",
+    }
+    DIAG_2: dict = {
+        "id": "diag-002",
+        "summary": "Fuel pump circuit malfunction",
+        "root_cause_part_uid": "PWR.FUEL.PUMP",
+        "confidence": 0.75,
+        "evidence": ["P0230 warning"],
+        "alternatives": [],
+        "recommended_action": "Check fuel pump relay",
+    }
+
+    @staticmethod
+    def _send(ws: object, method: str, params: dict, req_id: object) -> dict:
+        import json as _json
+        ws.send_text(_json.dumps({  # type: ignore[attr-defined]
+            "jsonrpc": "2.0", "method": method, "params": params, "id": req_id,
+        }))
+        for _ in range(30):
+            msg = ws.receive_json()  # type: ignore[attr-defined]
+            if msg.get("id") == req_id:
+                return msg
+        raise AssertionError(f"No response for id={req_id!r}")
+
+    def _seed_two_diagnoses(self, session_id: str = "default") -> None:
+        session = bridge_mod.get_session(session_id)
+        state = bridge_mod._diagnostic_state(session_id)
+        state["diagnoses"] = [self.DIAG_1, self.DIAG_2]
+        state["repair_steps"] = [
+            {"index": 1, "instruction": "Inspect oil sensor wiring", "outcome": "pass"},
+        ]
+        state["active_repair_diagnosis_id"] = "diag-001"
+        session["diagnostic_state"] = state
+
+    def test_completing_first_repair_clears_steps(self, client: TestClient) -> None:
+        """repair_completed for diag-001 must clear state so diag-002 gets fresh steps."""
+        self._seed_two_diagnoses()
+        with client.websocket_connect("/ws") as ws:
+            resp = self._send(ws, "repair_completed", {
+                "session_id": "default",
+                "diagnosis_id": "diag-001",
+                "outcome": "success",
+            }, req_id="rc-1")
+        assert resp["result"]["status"] == "ok"
+
+        state = bridge_mod._diagnostic_state("default")
+        assert state.get("active_repair_diagnosis_id") is None
+        assert state.get("repair_steps") in ([], None)
+
+    def test_starting_second_repair_does_not_reuse_first_steps(self, client: TestClient) -> None:
+        """start_repair_workflow for diag-002 after diag-001 was active must NOT reuse diag-001 steps."""
+        self._seed_two_diagnoses()
+        with client.websocket_connect("/ws") as ws:
+            resp = self._send(ws, "start_repair_workflow", {
+                "session_id": "default",
+                "diagnosis_id": "diag-002",
+                "root_cause_part_uid": "PWR.FUEL.PUMP",
+            }, req_id="srw-1")
+
+        result = resp["result"]
+        assert result.get("reused_existing") is not True, (
+            "Should not return diag-001 steps as cached for diag-002"
+        )
+
+    def test_same_diagnosis_reuse_still_works(self, client: TestClient) -> None:
+        """Requesting workflow for the already-active diagnosis returns cached steps."""
+        self._seed_two_diagnoses()
+        with client.websocket_connect("/ws") as ws:
+            resp = self._send(ws, "start_repair_workflow", {
+                "session_id": "default",
+                "diagnosis_id": "diag-001",
+            }, req_id="srw-2")
+
+        assert resp["result"]["reused_existing"] is True
+        assert resp["result"]["step_count"] == 1
