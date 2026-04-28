@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Any, Literal, TypedDict
 
 Severity = Literal["info", "warning", "critical"]
+RulTrend = Literal["stable", "degrading", "critical", "insufficient_data"]
 NextAgent = Literal[
     "supervisor",
     "scan",
@@ -16,6 +17,7 @@ NextAgent = Literal[
     "troubleshoot",
     "sensor",
     "knowledge",
+    "rul",
     "waiting_human",
     "END",
 ]
@@ -63,18 +65,21 @@ class Diagnosis(TypedDict, total=False):
     alternatives: list[dict[str, Any]]
     recommended_action: str
     safety_critical: bool
+    safety_context: list[str]        # critical-anomaly warnings built by diagnostic agent
 
 
 class RepairStep(TypedDict, total=False):
     """One step in a repair / troubleshooting procedure."""
 
-    step_number: int
-    description: str
-    target_part_uid: str | None
-    torque_spec_nm: float | None
-    tool_required: str | None
-    expected_outcome: str
-    safety_warnings: list[str]
+    index: int
+    instruction: str
+    tools: list[str]
+    torque_nm: float | None
+    warning: str | None
+    estimated_minutes: int
+    part_uids: list[str]
+    outcome: str | None
+    motion: list[dict[str, Any]]
 
 
 class FeedbackEntry(TypedDict, total=False):
@@ -84,6 +89,20 @@ class FeedbackEntry(TypedDict, total=False):
     rating: int                      # 1..5
     correction: str | None
     timestamp: float
+
+
+class RulEstimate(TypedDict, total=False):
+    """Remaining Useful Life estimate for one instrumented component."""
+
+    part_uid: str
+    component: str
+    subsystem: str
+    health_score: float
+    rul_hours: int
+    confidence: float
+    degradation_trend: RulTrend
+    next_service_recommendation: str
+    model: str
 
 
 class AuditEntry(TypedDict, total=False):
@@ -124,7 +143,10 @@ class DiagnosticState(TypedDict, total=False):
     diagnoses: list[Diagnosis]
     selected_part_uid: str | None
     repair_steps: list[RepairStep]
+    active_repair_diagnosis_id: str | None
     feedback_history: list[FeedbackEntry]
+    rul_estimates: list[RulEstimate]
+    rul_last_updated: float | None
 
     # ── control flow ────────────────────────────────────────────
     next_agent: NextAgent
@@ -165,6 +187,8 @@ def empty_state(session_id: str) -> DiagnosticState:
         selected_part_uid=None,
         repair_steps=[],
         feedback_history=[],
+        rul_estimates=[],
+        rul_last_updated=None,
         next_agent="supervisor",
         iteration=0,
         audit_log=[],
