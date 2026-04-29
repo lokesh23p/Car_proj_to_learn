@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useSessionStore, type DetectedDTC, type DtcSeverity } from "@/store/sessionStore";
 import { useSceneStore, type HighlightSeverity } from "@/store/sceneStore";
 
@@ -14,17 +14,17 @@ const SEVERITY_LABEL: Record<DtcSeverity, string> = {
 };
 
 const SEVERITY_CLASSES: Record<DtcSeverity, string> = {
-  critical: "bg-red-900/60 text-red-300 border-red-700/40",
-  high: "bg-orange-900/60 text-orange-300 border-orange-700/40",
-  medium: "bg-yellow-900/60 text-yellow-300 border-yellow-700/40",
-  low: "bg-blue-900/60 text-blue-300 border-blue-700/40",
+  critical: "bg-[#1a0000] text-brand-critical border-brand-critical/60",
+  high: "bg-[#1a0800] text-brand-warning border-brand-warning/60",
+  medium: "bg-[#1a1400] text-brand-gold border-brand-gold/60",
+  low: "bg-[#001a1a] text-brand-accent border-brand-accent/40",
 };
 
 const SEVERITY_DOT: Record<DtcSeverity, string> = {
-  critical: "bg-red-400",
-  high: "bg-orange-400",
-  medium: "bg-yellow-400",
-  low: "bg-blue-400",
+  critical: "bg-brand-critical",
+  high: "bg-brand-warning",
+  medium: "bg-brand-gold",
+  low: "bg-brand-accent",
 };
 
 // Map DTC severity → 3D highlight severity
@@ -44,70 +44,57 @@ const STATUS_LABEL: Record<string, string> = {
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8765";
 const SHOW_SIMULATOR_MENU = process.env.NODE_ENV !== "production";
 
-interface SimulatorCatalogEntry {
+interface SimulatorPresetSelection {
   code: string;
+  statuses: Array<"stored" | "pending">;
+}
+
+interface SimulatorPreset {
+  id: string;
+  label: string;
   description: string;
-  severity: DtcSeverity;
-  default_status: "stored" | "pending";
-  tags: string[];
-  active_statuses: Array<"stored" | "pending">;
-  is_active: boolean;
+  confidence_hint: string;
+  selection: SimulatorPresetSelection[];
 }
 
 interface SimulatorCatalogResponse {
   simulator: boolean;
-  catalog: SimulatorCatalogEntry[];
+  presets: SimulatorPreset[];
+  active_preset_id: string | null;
 }
 
-interface SelectionDraft {
-  stored: boolean;
-  pending: boolean;
-}
-
-function normalizeCatalogEntry(raw: unknown): SimulatorCatalogEntry | null {
+function normalizePreset(raw: unknown): SimulatorPreset | null {
   if (!raw || typeof raw !== "object") return null;
   const src = raw as Record<string, unknown>;
-  const code = String(src.code ?? "").trim().toUpperCase();
-  if (!code) return null;
+  const id = String(src.id ?? "").trim();
+  if (!id) return null;
 
-  const severityRaw = String(src.severity ?? "medium").toLowerCase();
-  const severity: DtcSeverity =
-    severityRaw === "critical" || severityRaw === "high" || severityRaw === "low"
-      ? severityRaw
-      : "medium";
-
-  const defaultStatusRaw = String(src.default_status ?? "stored").toLowerCase();
-  const defaultStatus: "stored" | "pending" = defaultStatusRaw === "pending" ? "pending" : "stored";
-
-  const activeStatuses = Array.isArray(src.active_statuses)
-    ? src.active_statuses
-        .filter((v): v is string => typeof v === "string")
-        .map((v) => v.toLowerCase())
-        .filter((v): v is "stored" | "pending" => v === "stored" || v === "pending")
-    : [];
+  const selection: SimulatorPresetSelection[] = [];
+  if (Array.isArray(src.selection)) {
+    for (const rawItem of src.selection) {
+      if (!rawItem || typeof rawItem !== "object") continue;
+      const item = rawItem as Record<string, unknown>;
+      const code = String(item.code ?? "").trim().toUpperCase();
+      if (!code) continue;
+      const statuses = Array.isArray(item.statuses)
+        ? item.statuses
+            .filter((v): v is string => typeof v === "string")
+            .map((v) => v.toLowerCase())
+            .filter((v): v is "stored" | "pending" => v === "stored" || v === "pending")
+        : [];
+      if (statuses.length > 0) {
+        selection.push({ code, statuses });
+      }
+    }
+  }
 
   return {
-    code,
+    id,
+    label: String(src.label ?? id),
     description: String(src.description ?? ""),
-    severity,
-    default_status: defaultStatus,
-    tags: Array.isArray(src.tags)
-      ? src.tags.filter((v): v is string => typeof v === "string")
-      : [],
-    active_statuses: activeStatuses,
-    is_active: activeStatuses.length > 0,
+    confidence_hint: String(src.confidence_hint ?? ""),
+    selection,
   };
-}
-
-function buildDraft(catalog: SimulatorCatalogEntry[]): Record<string, SelectionDraft> {
-  const out: Record<string, SelectionDraft> = {};
-  for (const row of catalog) {
-    out[row.code] = {
-      stored: row.active_statuses.includes("stored"),
-      pending: row.active_statuses.includes("pending"),
-    };
-  }
-  return out;
 }
 
 // ── Count badge ─────────────────────────────────────────────────────────────
@@ -115,7 +102,7 @@ function buildDraft(catalog: SimulatorCatalogEntry[]): Record<string, SelectionD
 function CountBadge({ count }: { count: number }) {
   if (count === 0) return null;
   return (
-    <span className="ml-1.5 rounded-full bg-red-700/70 px-1.5 py-0.5 text-[10px] font-bold text-red-200">
+    <span className="ml-1.5 rounded-full bg-brand-critical/20 px-1.5 py-0.5 text-[10px] font-bold text-brand-critical">
       {count}
     </span>
   );
@@ -139,15 +126,15 @@ function DtcRow({
       onClick={onSelect}
       className={`w-full rounded-lg border px-3 py-2.5 text-left transition-colors ${
         isSelected
-          ? "border-blue-600/50 bg-blue-900/20"
-          : "border-neutral-800 bg-neutral-900/60 hover:border-neutral-700 hover:bg-neutral-800/60"
+          ? "border-brand-accent/50 bg-[#001a1a]"
+          : "border-brand-border bg-brand-surface/60 hover:border-brand-border/60 hover:bg-brand-surface/80"
       }`}
     >
       <div className="flex items-start justify-between gap-2">
         {/* Code + description */}
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <span className="font-mono text-base font-bold text-neutral-100">{dtc.code}</span>
+            <span className="font-mono text-base font-bold text-brand-text">{dtc.code}</span>
             <span
               className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
                 SEVERITY_CLASSES[dtc.severity]
@@ -156,18 +143,18 @@ function DtcRow({
               {SEVERITY_LABEL[dtc.severity]}
             </span>
           </div>
-          <p className="mt-0.5 truncate text-xs text-neutral-400">{dtc.description}</p>
+          <p className="mt-0.5 truncate text-xs text-brand-muted">{dtc.description}</p>
         </div>
 
         {/* Status pill */}
-        <span className="mt-0.5 shrink-0 rounded bg-neutral-800 px-1.5 py-0.5 text-[10px] text-neutral-500">
+        <span className="mt-0.5 shrink-0 rounded bg-brand-surface px-1.5 py-0.5 text-[10px] text-brand-muted">
           {STATUS_LABEL[dtc.status] ?? dtc.status}
         </span>
       </div>
 
       {/* Affected parts count hint */}
       {affectedPartUids.length > 0 && (
-        <p className="mt-1 text-[10px] text-neutral-600">
+        <p className="mt-1 text-[10px] text-brand-muted/70">
           {affectedPartUids.length} part{affectedPartUids.length !== 1 ? "s" : ""} affected
           {isSelected ? " — highlighted in 3D" : ""}
         </p>
@@ -184,9 +171,8 @@ export function DTCPanel() {
   const [selectedCode, setSelectedCode] = useState<string | null>(null);
 
   const [menuExpanded, setMenuExpanded] = useState(true);
-  const [catalog, setCatalog] = useState<SimulatorCatalogEntry[]>([]);
-  const [draft, setDraft] = useState<Record<string, SelectionDraft>>({});
-  const [search, setSearch] = useState("");
+  const [presets, setPresets] = useState<SimulatorPreset[]>([]);
+  const [activePresetId, setActivePresetId] = useState<string | null>(null);
   const [menuLoading, setMenuLoading] = useState(false);
   const [menuSaving, setMenuSaving] = useState(false);
   const [menuError, setMenuError] = useState<string | null>(null);
@@ -198,10 +184,10 @@ export function DTCPanel() {
   const applyCatalogPayload = useCallback((payload: unknown) => {
     if (!payload || typeof payload !== "object") return;
     const src = payload as Partial<SimulatorCatalogResponse>;
-    if (!Array.isArray(src.catalog)) return;
-    const normalized = src.catalog.map(normalizeCatalogEntry).filter((row): row is SimulatorCatalogEntry => row !== null);
-    setCatalog(normalized);
-    setDraft(buildDraft(normalized));
+    if (!Array.isArray(src.presets)) return;
+    const normalized = src.presets.map(normalizePreset).filter((row): row is SimulatorPreset => row !== null);
+    setPresets(normalized);
+    setActivePresetId(typeof src.active_preset_id === "string" ? src.active_preset_id : null);
   }, []);
 
   const loadCatalog = useCallback(async () => {
@@ -227,44 +213,14 @@ export function DTCPanel() {
     void loadCatalog();
   }, [loadCatalog]);
 
-  const filteredCatalog = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return catalog;
-    return catalog.filter((row) => {
-      return row.code.toLowerCase().includes(q) || row.description.toLowerCase().includes(q);
-    });
-  }, [catalog, search]);
-
-  const updateDraftStatus = (code: string, status: "stored" | "pending", checked: boolean) => {
-    setDraft((prev) => {
-      const base = prev[code] ?? { stored: false, pending: false };
-      return {
-        ...prev,
-        [code]: {
-          ...base,
-          [status]: checked,
-        },
-      };
-    });
-  };
-
-  const applySelection = async () => {
+  const applyPreset = async (preset: SimulatorPreset) => {
     setMenuSaving(true);
     setMenuError(null);
     try {
-      const selection = Object.entries(draft)
-        .map(([code, state]) => {
-          const statuses: Array<"stored" | "pending"> = [];
-          if (state.stored) statuses.push("stored");
-          if (state.pending) statuses.push("pending");
-          return { code, statuses };
-        })
-        .filter((item) => item.statuses.length > 0);
-
       const resp = await fetch(`${API_BASE_URL}/debug/dtc_selection`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ selection }),
+        body: JSON.stringify({ selection: preset.selection }),
       });
       if (!resp.ok) {
         throw new Error(`HTTP ${resp.status}`);
@@ -295,11 +251,11 @@ export function DTCPanel() {
   };
 
   return (
-    <div className="w-72 rounded-xl border border-neutral-800 bg-neutral-950/90 shadow-2xl backdrop-blur-sm">
+    <div className="w-72 rounded-xl border border-brand-border bg-brand-black/90 shadow-2xl backdrop-blur-sm">
       {/* Header */}
       <button
         onClick={() => setExpanded((v) => !v)}
-        className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 transition-colors hover:bg-neutral-800/40"
+        className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 transition-colors hover:bg-brand-surface/40"
       >
         <div className="flex items-center gap-2">
           {/* Severity dots for quick overview */}
@@ -312,11 +268,11 @@ export function DTCPanel() {
                 ))}
             </div>
           )}
-          <span className="text-sm font-semibold text-neutral-100">Fault Codes</span>
+          <span className="text-sm font-semibold text-brand-text">Fault Codes</span>
           <CountBadge count={dtcs.length} />
         </div>
         <svg
-          className={`h-4 w-4 text-neutral-500 transition-transform ${expanded ? "rotate-180" : ""}`}
+          className={`h-4 w-4 text-brand-muted transition-transform ${expanded ? "rotate-180" : ""}`}
           fill="none"
           viewBox="0 0 24 24"
           stroke="currentColor"
@@ -328,88 +284,85 @@ export function DTCPanel() {
 
       {/* Body */}
       {expanded && (
-        <div className="border-t border-neutral-800 px-2 pb-2 pt-1.5">
+        <div className="border-t border-brand-border px-2 pb-2 pt-1.5">
           {SHOW_SIMULATOR_MENU && (
-            <div className="mb-2 rounded-lg border border-neutral-800 bg-neutral-900/60">
+            <div className="mb-2 rounded-lg border border-brand-border bg-brand-surface/60">
               <button
                 onClick={() => setMenuExpanded((v) => !v)}
                 className="flex w-full items-center justify-between px-2.5 py-2 text-left"
               >
-                <span className="text-[11px] font-semibold tracking-wide text-cyan-300">
+                <span className="text-[11px] font-semibold tracking-wide text-brand-accent">
                   Simulator DTC Menu
                 </span>
-                <span className="text-[10px] text-neutral-500">{menuExpanded ? "Hide" : "Show"}</span>
+                <span className="text-[10px] text-brand-muted">{menuExpanded ? "Hide" : "Show"}</span>
               </button>
 
               {menuExpanded && (
-                <div className="border-t border-neutral-800 px-2.5 pb-2.5 pt-2">
-                  <div className="mb-2 flex gap-1.5">
-                    <input
-                      value={search}
-                      onChange={(e) => setSearch(e.target.value)}
-                      placeholder="Search DTC code or text"
-                      className="w-full rounded-md border border-neutral-700 bg-neutral-950 px-2 py-1 text-[11px] text-neutral-200 outline-none focus:border-cyan-600/60"
-                    />
-                    <button
-                      onClick={() => void loadCatalog()}
-                      disabled={menuLoading || menuSaving}
-                      className="rounded-md border border-neutral-700 px-2 py-1 text-[10px] text-neutral-300 hover:bg-neutral-800 disabled:opacity-40"
-                    >
-                      Refresh
-                    </button>
-                  </div>
-
-                  <div className="max-h-44 space-y-1 overflow-y-auto pr-0.5 scrollbar-thin scrollbar-track-transparent scrollbar-thumb-neutral-800">
+                <div className="border-t border-brand-border px-2.5 pb-2.5 pt-2">
+                  <div className="max-h-64 space-y-1.5 overflow-y-auto pr-0.5 scrollbar-thin scrollbar-track-transparent scrollbar-thumb-brand-border">
                     {menuLoading ? (
-                      <p className="text-[11px] text-neutral-500">Loading catalogue…</p>
-                    ) : filteredCatalog.length === 0 ? (
-                      <p className="text-[11px] text-neutral-500">No matching DTCs.</p>
+                      <p className="text-[11px] text-brand-muted">Loading catalogue…</p>
+                    ) : presets.length === 0 ? (
+                      <p className="text-[11px] text-brand-muted">No simulator presets available.</p>
                     ) : (
-                      filteredCatalog.map((row) => {
-                        const state = draft[row.code] ?? {
-                          stored: row.active_statuses.includes("stored"),
-                          pending: row.active_statuses.includes("pending"),
-                        };
+                      presets.map((preset) => {
+                        const isActive = activePresetId === preset.id;
                         return (
-                          <div key={row.code} className="rounded border border-neutral-800 bg-neutral-950/60 px-2 py-1.5">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-mono text-[11px] font-bold text-neutral-200">{row.code}</span>
-                              <span className="text-[10px] text-neutral-500">{SEVERITY_LABEL[row.severity]}</span>
+                          <button
+                            key={preset.id}
+                            onClick={() => void applyPreset(preset)}
+                            disabled={menuLoading || menuSaving}
+                            className={`w-full rounded border px-2 py-2 text-left transition-colors disabled:opacity-50 ${
+                              isActive
+                                ? "border-brand-accent/60 bg-[#001a1a]"
+                                : "border-brand-border bg-brand-black/60 hover:border-brand-border/60 hover:bg-brand-surface"
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="text-[11px] font-semibold text-brand-text">
+                                  {preset.label}
+                                </div>
+                                <p className="mt-0.5 line-clamp-2 text-[10px] text-brand-muted">
+                                  {preset.description}
+                                </p>
+                              </div>
+                              <span
+                                className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] ${
+                                  isActive
+                                    ? "bg-brand-accent/20 text-brand-accent"
+                                    : "bg-brand-surface text-brand-muted"
+                                }`}
+                              >
+                                {isActive ? "Active" : "Apply"}
+                              </span>
                             </div>
-                            <p className="mt-0.5 line-clamp-2 text-[10px] text-neutral-500">{row.description}</p>
-                            <div className="mt-1.5 flex items-center gap-3 text-[10px] text-neutral-300">
-                              <label className="inline-flex items-center gap-1">
-                                <input
-                                  type="checkbox"
-                                  checked={state.stored}
-                                  onChange={(e) => updateDraftStatus(row.code, "stored", e.target.checked)}
-                                />
-                                Stored
-                              </label>
-                              <label className="inline-flex items-center gap-1">
-                                <input
-                                  type="checkbox"
-                                  checked={state.pending}
-                                  onChange={(e) => updateDraftStatus(row.code, "pending", e.target.checked)}
-                                />
-                                Pending
-                              </label>
+                            <div className="mt-1.5 flex flex-wrap gap-1">
+                              {preset.selection.map((item) => (
+                                <span
+                                  key={item.code}
+                                  className="rounded bg-brand-surface/80 px-1.5 py-0.5 font-mono text-[10px] text-brand-text"
+                                >
+                                  {item.code}
+                                  <span className="font-sans text-brand-muted">
+                                    {" "}
+                                    {item.statuses.join("/")}
+                                  </span>
+                                </span>
+                              ))}
                             </div>
-                          </div>
+                            {preset.confidence_hint && (
+                              <p className="mt-1.5 text-[10px] text-brand-accent/80">
+                                {preset.confidence_hint}
+                              </p>
+                            )}
+                          </button>
                         );
                       })
                     )}
                   </div>
 
-                  {menuError && <p className="mt-2 text-[10px] text-red-400">{menuError}</p>}
-
-                  <button
-                    onClick={() => void applySelection()}
-                    disabled={menuLoading || menuSaving}
-                    className="mt-2 w-full rounded-md border border-cyan-700/50 bg-cyan-900/30 px-2 py-1.5 text-[11px] font-semibold text-cyan-200 hover:bg-cyan-900/50 disabled:opacity-40"
-                  >
-                    {menuSaving ? "Applying…" : "Apply Selection"}
-                  </button>
+                  {menuError && <p className="mt-2 text-[10px] text-brand-critical">{menuError}</p>}
                 </div>
               )}
             </div>
@@ -417,14 +370,14 @@ export function DTCPanel() {
 
           {dtcs.length === 0 ? (
             <div className="py-4 text-center">
-              <p className="text-xs text-neutral-500">No scan performed yet.</p>
-              <p className="mt-0.5 text-[11px] text-neutral-600">
-                Click <span className="font-medium text-neutral-400">Scan Vehicle</span> to start.
+              <p className="text-xs text-brand-muted">No scan performed yet.</p>
+              <p className="mt-0.5 text-[11px] text-brand-muted/70">
+                Click <span className="font-medium text-brand-text">Scan Vehicle</span> to start.
               </p>
             </div>
           ) : (
-            <div className="max-h-[60vh] overflow-y-auto pr-0.5 scrollbar-thin scrollbar-track-transparent scrollbar-thumb-neutral-800">
-              <div className="mb-1.5 px-1 text-[10px] uppercase tracking-wide text-neutral-500">Scan Results</div>
+            <div className="max-h-[60vh] overflow-y-auto pr-0.5 scrollbar-thin scrollbar-track-transparent scrollbar-thumb-brand-border">
+              <div className="mb-1.5 px-1 text-[10px] uppercase tracking-wide text-brand-muted">Scan Results</div>
               <div className="flex flex-col gap-1.5">
                 {dtcs.map((dtc) => (
                   <DtcRow
