@@ -48,24 +48,24 @@ export function gaugeStatus(value: number | null, def: PidDef): GaugeStatus {
 // ── Color maps ───────────────────────────────────────────────────────────────
 
 const STATUS_VALUE_COLOR: Record<GaugeStatus, string> = {
-  normal:   "text-green-400",
-  warning:  "text-yellow-400",
-  critical: "text-red-400",
-  idle:     "text-neutral-600",
+  normal:   "text-brand-lime",
+  warning:  "text-brand-warning",
+  critical: "text-brand-critical",
+  idle:     "text-brand-muted",
 };
 
 const STATUS_SPARK_COLOR: Record<GaugeStatus, string> = {
-  normal:   "#22c55e",
-  warning:  "#facc15",
-  critical: "#f87171",
-  idle:     "#404040",
+  normal:   "#39FF14",
+  warning:  "#FF4500",
+  critical: "#FF2E2E",
+  idle:     "#606060",
 };
 
 const STATUS_RING_COLOR: Record<GaugeStatus, string> = {
-  normal:   "border-green-500/20",
-  warning:  "border-yellow-500/30",
-  critical: "border-red-500/40",
-  idle:     "border-neutral-800",
+  normal:   "border-brand-lime/20",
+  warning:  "border-brand-warning/30",
+  critical: "border-brand-critical/40",
+  idle:     "border-brand-border",
 };
 
 // ── SVG sparkline ────────────────────────────────────────────────────────────
@@ -112,30 +112,30 @@ export function Gauge({ def, value, history, isAnomalous }: GaugeProps) {
 
   return (
     <div
-      className={`relative flex flex-col justify-between rounded-xl border bg-neutral-900/80 p-2.5 ${ringColor} ${
+      className={`relative flex flex-col justify-between rounded-xl border bg-brand-surface/80 p-2.5 ${ringColor} ${
         isAnomalous && status === "critical"
-          ? "animate-pulse shadow-[0_0_12px_2px_rgba(239,68,68,0.25)]"
+          ? "animate-pulse shadow-[0_0_12px_2px_rgba(255,46,46,0.25)]"
           : ""
       }`}
     >
       {/* PID name */}
-      <p className="truncate text-[10px] font-medium uppercase tracking-wider text-neutral-500">
+      <p className="truncate text-[10px] font-medium uppercase tracking-wider text-brand-muted">
         {def.name}
       </p>
 
       {/* Value + unit */}
       <div className="mt-0.5 flex items-baseline gap-1">
-        <span className={`text-xl font-bold tabular-nums leading-none ${valueColor}`}>
+        <span className={`font-mono text-xl font-bold tabular-nums leading-none ${valueColor}`}>
           {displayValue}
         </span>
-        <span className="text-[11px] text-neutral-600">{def.unit}</span>
+        <span className="text-[11px] text-brand-muted/70">{def.unit}</span>
       </div>
 
       {/* Anomaly badge */}
       {isAnomalous && status !== "normal" && (
         <span
           className={`absolute right-2 top-2 h-1.5 w-1.5 rounded-full ${
-            status === "critical" ? "bg-red-500" : "bg-yellow-500"
+            status === "critical" ? "bg-brand-critical" : "bg-brand-warning"
           }`}
         />
       )}
@@ -164,7 +164,7 @@ export function Gauge({ def, value, history, isAnomalous }: GaugeProps) {
             y1={SPARK_H / 2}
             x2={SPARK_W}
             y2={SPARK_H / 2}
-            stroke="#2a2a2a"
+            stroke="#1A1A1A"
             strokeWidth={1}
             strokeDasharray="3 3"
           />
