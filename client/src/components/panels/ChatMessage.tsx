@@ -17,13 +17,13 @@ function ConfidenceBadge({ value }: { value: number }) {
   const pct = Math.round(value * 100);
   const color =
     value >= 0.85
-      ? "bg-green-900/60 text-green-300 border-green-700/40"
+      ? "bg-brand-lime/10 text-brand-lime border-brand-lime/30"
       : value >= 0.65
-        ? "bg-yellow-900/60 text-yellow-300 border-yellow-700/40"
-        : "bg-red-900/60 text-red-300 border-red-700/40";
+        ? "bg-brand-gold/10 text-brand-gold border-brand-gold/30"
+        : "bg-brand-critical/10 text-brand-critical border-brand-critical/30";
   return (
     <span
-      className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-medium ${color}`}
+      className={`inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[10px] font-medium ${color}`}
     >
       {pct}% confident
     </span>
@@ -38,12 +38,12 @@ function CitationChip({ index, source }: { index: number; source: string }) {
       <button
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
-        className="ml-0.5 inline-flex h-4 w-4 items-center justify-center rounded-full bg-blue-700/50 text-[9px] font-bold text-blue-200 hover:bg-blue-600/60"
+        className="ml-0.5 inline-flex h-4 w-4 items-center justify-center rounded-full border border-brand-border bg-brand-surface text-[9px] font-bold text-brand-accent hover:border-brand-accent"
       >
         {index + 1}
       </button>
       {hovered && (
-        <span className="absolute bottom-5 left-1/2 z-50 w-56 -translate-x-1/2 rounded border border-neutral-700 bg-neutral-900 px-2 py-1.5 text-[11px] text-neutral-300 shadow-lg">
+        <span className="absolute bottom-5 left-1/2 z-50 w-56 -translate-x-1/2 rounded border border-brand-border bg-brand-surface px-2 py-1.5 text-[11px] text-brand-text shadow-lg">
           {source}
         </span>
       )}
@@ -119,8 +119,8 @@ function FeedbackButtons({ messageId, diagnosisId }: { messageId: string; diagno
           title="Helpful"
           className={`rounded p-1 text-sm transition-colors ${
             voted === "up"
-              ? "bg-green-800/50 text-green-300"
-              : "text-neutral-500 hover:bg-neutral-800 hover:text-neutral-300 disabled:cursor-default disabled:opacity-40"
+              ? "bg-brand-lime/20 text-brand-lime"
+              : "text-brand-muted hover:bg-brand-surface hover:text-brand-text disabled:cursor-default disabled:opacity-40"
           }`}
         >
           &#128077;
@@ -131,8 +131,8 @@ function FeedbackButtons({ messageId, diagnosisId }: { messageId: string; diagno
           title="Not helpful"
           className={`rounded p-1 text-sm transition-colors ${
             voted === "down"
-              ? "bg-red-900/50 text-red-300"
-              : "text-neutral-500 hover:bg-neutral-800 hover:text-neutral-300 disabled:cursor-default disabled:opacity-40"
+              ? "bg-brand-critical/20 text-brand-critical"
+              : "text-brand-muted hover:bg-brand-surface hover:text-brand-text disabled:cursor-default disabled:opacity-40"
           }`}
         >
           &#128078;
@@ -140,16 +140,16 @@ function FeedbackButtons({ messageId, diagnosisId }: { messageId: string; diagno
 
         {/* Status text */}
         {submitting && (
-          <span className="animate-pulse text-[11px] text-blue-400">Learning…</span>
+          <span className="animate-pulse text-[11px] text-brand-accent">Learning…</span>
         )}
         {!submitting && voted === "up" && !weightUpdate && (
-          <span className="text-[11px] text-neutral-500">Thanks for the feedback!</span>
+          <span className="text-[11px] text-brand-muted">Thanks for the feedback!</span>
         )}
         {!submitting && voted === "down" && (
-          <span className="text-[11px] text-neutral-500">We&apos;ll improve this.</span>
+          <span className="text-[11px] text-brand-muted">We&apos;ll improve this.</span>
         )}
         {weightUpdate && (
-          <span className="text-[11px] text-green-400">{weightUpdate}</span>
+          <span className="text-[11px] text-brand-lime">{weightUpdate}</span>
         )}
       </div>
 
@@ -192,11 +192,11 @@ export function ChatMessage({ message }: Props) {
   if (message.role === "system") {
     return (
       <div className="my-1 flex items-center gap-2 px-3">
-        <div className="h-px flex-1 bg-neutral-800" />
-        <span className="text-center text-[11px] italic text-neutral-500">
+        <div className="h-px flex-1 bg-brand-border" />
+        <span className="text-center text-[11px] italic text-brand-muted">
           {message.text}
         </span>
-        <div className="h-px flex-1 bg-neutral-800" />
+        <div className="h-px flex-1 bg-brand-border" />
       </div>
     );
   }
@@ -211,9 +211,9 @@ export function ChatMessage({ message }: Props) {
       >
         <div className="flex max-w-[80%] flex-col items-end gap-0.5">
           {showTimestamp && (
-            <span className="text-[10px] text-neutral-600">{ts}</span>
+            <span className="text-[10px] text-brand-muted">{ts}</span>
           )}
-          <div className="rounded-2xl rounded-br-sm bg-blue-700/30 px-3.5 py-2 text-sm text-neutral-100 ring-1 ring-blue-600/20">
+          <div className="rounded-2xl rounded-br-sm border border-brand-border bg-brand-surface px-3.5 py-2 text-sm text-brand-text">
             {message.text}
           </div>
         </div>
@@ -229,7 +229,7 @@ export function ChatMessage({ message }: Props) {
       onMouseLeave={() => setShowTimestamp(false)}
     >
       {/* Avatar */}
-      <div className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blue-600 to-violet-600 text-[10px] font-bold text-white">
+      <div className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-accent text-[10px] font-bold text-black">
         AI
       </div>
 
@@ -237,7 +237,7 @@ export function ChatMessage({ message }: Props) {
         {/* Header row: timestamp + confidence */}
         <div className="flex items-center gap-2">
           {showTimestamp && (
-            <span className="text-[10px] text-neutral-600">{ts}</span>
+            <span className="text-[10px] text-brand-muted">{ts}</span>
           )}
           {message.confidence !== undefined && (
             <ConfidenceBadge value={message.confidence} />
@@ -245,7 +245,7 @@ export function ChatMessage({ message }: Props) {
         </div>
 
         {/* Markdown body */}
-        <div className="prose prose-sm prose-invert max-w-none text-sm text-neutral-200 [&_code]:rounded [&_code]:bg-neutral-800 [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-[12px] [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:bg-neutral-800 [&_pre]:p-3 [&_ul]:pl-4 [&_ol]:pl-4">
+        <div className="prose prose-sm prose-invert max-w-none text-sm text-brand-text [&_code]:rounded [&_code]:bg-brand-surface [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-[12px] [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:bg-brand-surface [&_pre]:p-3 [&_ul]:pl-4 [&_ol]:pl-4">
           <ReactMarkdown remarkPlugins={[remarkGfm]}>
             {message.text}
           </ReactMarkdown>
@@ -253,7 +253,7 @@ export function ChatMessage({ message }: Props) {
 
         {/* Inline citations */}
         {message.citations && message.citations.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1 text-[11px] text-neutral-500">
+          <div className="flex flex-wrap items-center gap-1 text-[11px] text-brand-muted">
             <span>Sources:</span>
             {message.citations.map((src, i) => (
               <CitationChip key={i} index={i} source={src} />
