@@ -17,20 +17,20 @@ function AltCard({
   const pct = alt.confidence !== undefined ? Math.round(alt.confidence * 100) : null;
   const barColor =
     alt.confidence === undefined
-      ? "bg-neutral-700"
+      ? "bg-brand-border"
       : alt.confidence >= 0.85
-        ? "bg-green-500"
+        ? "bg-brand-lime"
         : alt.confidence >= 0.65
-          ? "bg-yellow-500"
-          : "bg-red-500";
+          ? "bg-brand-gold"
+          : "bg-brand-critical";
 
   return (
     <button
       onClick={onClick}
       className={`flex flex-col gap-2 rounded-xl border p-4 text-left transition-all hover:scale-[1.01] ${
         isPrimary
-          ? "border-blue-600/50 bg-blue-950/30 hover:border-blue-500/70 hover:bg-blue-950/50"
-          : "border-neutral-700 bg-neutral-900/60 hover:border-neutral-600 hover:bg-neutral-800/60"
+          ? "border-brand-accent/50 bg-[#001a1a] hover:border-brand-accent/70"
+          : "border-brand-border bg-brand-surface/60 hover:border-brand-border/60 hover:bg-brand-surface/80"
       }`}
     >
       {/* Badge row */}
@@ -38,20 +38,20 @@ function AltCard({
         <span
           className={`rounded px-2 py-0.5 text-[10px] font-semibold ${
             isPrimary
-              ? "bg-blue-800/60 text-blue-200"
-              : "bg-neutral-800 text-neutral-400"
+              ? "bg-brand-accent/20 text-brand-accent"
+              : "bg-brand-surface text-brand-muted"
           }`}
         >
           {isPrimary ? "Primary" : "Alternative"}
         </span>
         {pct !== null && (
           <span
-            className={`text-[11px] font-bold ${
+            className={`font-mono text-[11px] font-bold ${
               (alt.confidence ?? 0) >= 0.85
-                ? "text-green-400"
+                ? "text-brand-lime"
                 : (alt.confidence ?? 0) >= 0.65
-                  ? "text-yellow-400"
-                  : "text-red-400"
+                  ? "text-brand-gold"
+                  : "text-brand-critical"
             }`}
           >
             {pct}%
@@ -60,18 +60,18 @@ function AltCard({
       </div>
 
       {/* Label */}
-      <p className="text-sm font-semibold leading-snug text-neutral-100">
+      <p className="text-sm font-semibold leading-snug text-brand-text">
         {alt.label}
       </p>
 
       {/* Description */}
       {alt.description && (
-        <p className="text-xs text-neutral-500">{alt.description}</p>
+        <p className="text-xs text-brand-muted">{alt.description}</p>
       )}
 
       {/* Mini confidence bar */}
       {pct !== null && (
-        <div className="h-1 w-full overflow-hidden rounded-full bg-neutral-800">
+        <div className="h-1 w-full overflow-hidden rounded-full bg-brand-border">
           <div
             className={`h-full rounded-full ${barColor}`}
             style={{ width: `${pct}%` }}
@@ -82,7 +82,7 @@ function AltCard({
       {/* CTA hint */}
       <span
         className={`text-[11px] font-medium ${
-          isPrimary ? "text-blue-400" : "text-neutral-500"
+          isPrimary ? "text-brand-accent" : "text-brand-muted"
         }`}
       >
         {isPrimary ? "Confirm primary →" : `Use this alternative →`}
@@ -137,12 +137,12 @@ export function ConfirmationGate() {
   return (
     /* Full-screen scrim — pointer-events-auto so it blocks the 3D canvas */
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm">
-      <div className="w-full max-w-2xl rounded-2xl border border-neutral-700 bg-neutral-950 p-6 shadow-2xl">
+      <div className="w-full max-w-2xl rounded-2xl border border-brand-border bg-brand-black p-6 shadow-2xl">
         {/* Header */}
         <div className="mb-1 flex items-center gap-2">
-          <div className="flex h-7 w-7 items-center justify-center rounded-full bg-yellow-800/60">
+          <div className="flex h-7 w-7 items-center justify-center rounded-full bg-brand-warning/20">
             <svg
-              className="h-4 w-4 text-yellow-300"
+              className="h-4 w-4 text-brand-warning"
               fill="none"
               viewBox="0 0 24 24"
               stroke="currentColor"
@@ -156,17 +156,17 @@ export function ConfirmationGate() {
             </svg>
           </div>
           <div>
-            <h2 className="text-sm font-semibold text-neutral-100">
+            <h2 className="text-sm font-semibold text-brand-text">
               Technician confirmation required
             </h2>
-            <p className="text-[11px] text-neutral-500">
+            <p className="text-[11px] text-brand-muted">
               Agent confidence is between 65–85% — your input unblocks the workflow
             </p>
           </div>
         </div>
 
         {/* Question */}
-        <p className="mt-3 rounded-lg bg-neutral-900 px-4 py-3 text-sm text-neutral-300">
+        <p className="mt-3 rounded-lg bg-brand-surface px-4 py-3 text-sm text-brand-text">
           {req.question}
         </p>
 
@@ -199,12 +199,12 @@ export function ConfirmationGate() {
 
         {/* Footer */}
         <div className="mt-4 flex items-center justify-between">
-          <p className="text-[11px] text-neutral-600">
+          <p className="text-[11px] text-brand-muted">
             Click a card to select and continue
           </p>
           <button
             onClick={() => respond(null, false)}
-            className="rounded-lg border border-neutral-800 px-3 py-1.5 text-xs text-neutral-500 transition-colors hover:bg-neutral-900 hover:text-neutral-300"
+            className="rounded-lg border border-brand-border px-3 py-1.5 text-xs text-brand-muted transition-colors hover:bg-brand-surface hover:text-brand-text"
           >
             None of these — I&apos;ll decide manually
           </button>
