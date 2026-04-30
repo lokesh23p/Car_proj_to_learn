@@ -72,18 +72,18 @@ export function CorrectionModal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div className="w-full max-w-md rounded-xl border border-neutral-700 bg-neutral-900 p-5 shadow-2xl">
-        <h3 className="text-sm font-semibold text-neutral-100">
+      <div className="w-full max-w-md rounded-xl border border-brand-border bg-brand-surface p-5 shadow-2xl">
+        <h3 className="text-sm font-semibold text-brand-text">
           Disagree with diagnosis
         </h3>
-        <p className="mt-0.5 text-xs text-neutral-500">
+        <p className="mt-0.5 text-xs text-brand-muted">
           What do you think is the real cause?
         </p>
 
         {/* Alternative selector */}
         {diagnosis.alternatives.length > 0 && (
           <div className="mt-4">
-            <label className="mb-1.5 block text-[11px] font-medium text-neutral-400">
+            <label className="mb-1.5 block text-[11px] font-medium text-brand-muted">
               Select an alternative
             </label>
             <div className="flex flex-col gap-1.5">
@@ -104,8 +104,8 @@ export function CorrectionModal({
                     key={i}
                     className={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 transition-colors ${
                       selectedIdx === i
-                        ? "border-blue-600/50 bg-blue-900/20"
-                        : "border-neutral-700 bg-neutral-800/40 hover:border-neutral-600"
+                        ? "border-brand-accent/50 bg-[#001a1a]"
+                        : "border-brand-border bg-brand-surface/40 hover:border-brand-border/60"
                     }`}
                   >
                     <input
@@ -114,11 +114,11 @@ export function CorrectionModal({
                       value={i}
                       checked={selectedIdx === i}
                       onChange={() => setSelectedIdx(i)}
-                      className="accent-blue-500"
+                      className="accent-[#00FFFF]"
                     />
-                    <span className="flex-1 text-xs text-neutral-200">{label}</span>
+                    <span className="flex-1 text-xs text-brand-text">{label}</span>
                     {conf !== null && (
-                      <span className="text-[10px] text-neutral-500">{conf}%</span>
+                      <span className="font-mono text-[10px] text-brand-muted">{conf}%</span>
                     )}
                   </label>
                 );
@@ -127,8 +127,8 @@ export function CorrectionModal({
               <label
                 className={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 transition-colors ${
                   selectedIdx === -1
-                    ? "border-blue-600/50 bg-blue-900/20"
-                    : "border-neutral-700 bg-neutral-800/40 hover:border-neutral-600"
+                    ? "border-brand-accent/50 bg-[#001a1a]"
+                    : "border-brand-border bg-brand-surface/40 hover:border-brand-border/60"
                 }`}
               >
                 <input
@@ -137,9 +137,9 @@ export function CorrectionModal({
                   value={-1}
                   checked={selectedIdx === -1}
                   onChange={() => setSelectedIdx(-1)}
-                  className="accent-blue-500"
+                  className="accent-[#00FFFF]"
                 />
-                <span className="text-xs text-neutral-400">
+                <span className="text-xs text-brand-muted">
                   Other (describe below)
                 </span>
               </label>
@@ -149,16 +149,16 @@ export function CorrectionModal({
 
         {/* Free text reason */}
         <div className="mt-3">
-          <label className="mb-1.5 block text-[11px] font-medium text-neutral-400">
+          <label className="mb-1.5 block text-[11px] font-medium text-brand-muted">
             Reason{" "}
-            <span className="text-neutral-600">(optional)</span>
+            <span className="text-brand-muted/60">(optional)</span>
           </label>
           <textarea
             rows={3}
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             placeholder="Describe your reasoning…"
-            className="w-full resize-none rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-xs text-neutral-200 placeholder-neutral-600 outline-none focus:border-blue-600/60 focus:ring-1 focus:ring-blue-600/20"
+            className="w-full resize-none rounded-lg border border-brand-border bg-brand-black px-3 py-2 text-xs text-brand-text placeholder-brand-muted/60 outline-none focus:border-brand-accent/60 focus:ring-1 focus:ring-brand-accent/20"
           />
         </div>
 
@@ -166,14 +166,14 @@ export function CorrectionModal({
         <div className="mt-4 flex justify-end gap-2">
           <button
             onClick={onClose}
-            className="rounded-lg border border-neutral-700 px-3 py-1.5 text-xs text-neutral-400 transition-colors hover:bg-neutral-800"
+            className="rounded-lg border border-brand-border px-3 py-1.5 text-xs text-brand-muted transition-colors hover:bg-brand-surface"
           >
             Cancel
           </button>
           <button
             onClick={handleSubmit}
             disabled={submitted}
-            className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-blue-500 disabled:opacity-50"
+            className="rounded-lg bg-brand-accent px-3 py-1.5 text-xs font-semibold text-black transition-colors hover:bg-brand-accent/90 disabled:opacity-50"
           >
             {submitted ? "Submitted" : "Submit correction"}
           </button>
