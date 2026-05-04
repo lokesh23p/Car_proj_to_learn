@@ -5,6 +5,7 @@ Never auto-promotes; always requires explicit call to promote_proposal().
 """
 from __future__ import annotations
 
+import json as _json
 import logging
 import time
 import uuid
@@ -70,8 +71,6 @@ async def calculate_success_rate(
     confirmed = int(rows[0].get("confirmed") or 0)
     return confirmed / total if total > 0 else 0.0
 
-
-import json as _json
 
 _DTC_SKILL_MAP: dict[str, str] = {
     "P": "dtc-pattern-analysis",
