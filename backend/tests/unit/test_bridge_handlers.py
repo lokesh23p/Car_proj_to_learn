@@ -563,7 +563,7 @@ async def test_submit_skill_review_missing_proposal_id(bridge_with_mock_age):
 
 @pytest.mark.asyncio
 async def test_handle_promote_skill_version_success(bridge_with_mock_age):
-    bridge, mock_age = bridge_with_mock_age
+    bridge, _ = bridge_with_mock_age
     from unittest.mock import patch, AsyncMock as AM
     with patch(
         "backend.knowledge_graph.skill_version_manager.promote_proposal",

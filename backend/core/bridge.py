@@ -1597,8 +1597,9 @@ async def handle_promote_skill_version(
         proposal_id (str): ID of the human_approved PendingProposal.
 
     Returns:
-        {"result": {"new_version", "skill_name", "success_rate", "new_version_id"}}
-        or {"error": {...}} on failure.
+        {"result": {"new_version": str, "skill_name": str,
+                    "success_rate": float, "new_version_id": str}}
+        or {"error": {"code": int, "message": str}} on failure.
     """
     proposal_id = params.get("proposal_id")
     if not proposal_id:
