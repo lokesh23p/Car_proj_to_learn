@@ -17,3 +17,30 @@ def test_score_weights():
     high = score_candidate(semantic_sim=1.0, entity_overlap=0.0, policy_score=0.0, recency_days=0)
     low  = score_candidate(semantic_sim=0.0, entity_overlap=1.0, policy_score=0.0, recency_days=0)
     assert high > low
+
+
+import pytest
+from unittest.mock import AsyncMock, MagicMock
+
+
+@pytest.mark.asyncio
+async def test_expand_traces_returns_neighbours():
+    mock_client = AsyncMock()
+    mock_client.execute_cypher.return_value = [
+        {"trace_id": "trace-abc", "dtc_codes": ["P0301"], "part_uid": "ENG.SPARK.CYL1",
+         "outcome_status": "confirmed", "timestamp": 1700000000.0}
+    ]
+    from backend.knowledge_graph.precedent_retrieval import expand_traces
+    results = await expand_traces(mock_client, ["trace-abc"])
+    assert len(results) == 1
+    assert results[0]["trace_id"] == "trace-abc"
+    assert results[0]["outcome_status"] == "confirmed"
+
+
+@pytest.mark.asyncio
+async def test_expand_traces_empty_ids():
+    mock_client = AsyncMock()
+    from backend.knowledge_graph.precedent_retrieval import expand_traces
+    results = await expand_traces(mock_client, [])
+    assert results == []
+    mock_client.execute_cypher.assert_not_called()

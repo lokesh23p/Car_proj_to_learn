@@ -1,6 +1,12 @@
 """Hybrid GraphRAG precedent retrieval for AutoDiag episodic graph."""
 from __future__ import annotations
 import math
+import time
+from typing import Any
+
+from backend.knowledge_graph.age_client import AsyncAGEClient
+
+_EPISODIC = "autodiag_episodic"
 
 # Scoring weights — keep as named constants, never inline
 _W_SEMANTIC   = 0.6
@@ -35,3 +41,36 @@ def score_candidate(
         + _W_POLICY  * policy_score
         + _W_RECENCY * recency
     )
+
+
+async def expand_traces(
+    age_client: AsyncAGEClient,
+    trace_ids: list[str],
+) -> list[dict[str, Any]]:
+    """1-hop AGE expand for a batch of trace IDs.
+
+    Returns list of dicts with keys:
+        trace_id, dtc_codes (list), part_uid (str|None),
+        outcome_status (str|None), timestamp (float).
+    """
+    if not trace_ids:
+        return []
+
+    rows = await age_client.execute_cypher(
+        graph=_EPISODIC,
+        query="""
+            UNWIND $ids AS tid
+            MATCH (t:DecisionTrace {id: tid})
+            OPTIONAL MATCH (t)-[:RELATED_DTC]->(d:DTC)
+            OPTIONAL MATCH (t)-[:AFFECTS]->(c:Component)
+            OPTIONAL MATCH (t)-[:HAS_OUTCOME]->(o:Outcome)
+            RETURN t.id        AS trace_id,
+                   t.timestamp AS timestamp,
+                   collect(DISTINCT d.code)       AS dtc_codes,
+                   c.part_uid                     AS part_uid,
+                   o.status                       AS outcome_status
+        """,
+        params={"ids": trace_ids},
+        columns=["trace_id", "timestamp", "dtc_codes", "part_uid", "outcome_status"],
+    )
+    return rows
