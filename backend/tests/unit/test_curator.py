@@ -1,4 +1,6 @@
 from backend.knowledge_graph.curator import CuratorVerdict
+import pytest
+from unittest.mock import AsyncMock
 
 
 def test_curator_verdict_approved():
@@ -23,3 +25,59 @@ def test_curator_verdict_rejected():
     )
     assert v.approved is False
     assert v.failed_gate == 2
+
+
+@pytest.mark.asyncio
+async def test_gate1_passes_for_known_dtc():
+    mock_client = AsyncMock()
+    mock_client.execute_cypher.return_value = [{"count": 1}]
+    from backend.knowledge_graph.curator import gate1_semantic_equivalence
+
+    passed, reason = await gate1_semantic_equivalence(mock_client, "P0301")
+    assert passed is True
+
+
+@pytest.mark.asyncio
+async def test_gate1_fails_for_unknown_dtc():
+    mock_client = AsyncMock()
+    mock_client.execute_cypher.return_value = [{"count": 0}]
+    from backend.knowledge_graph.curator import gate1_semantic_equivalence
+
+    passed, reason = await gate1_semantic_equivalence(mock_client, "P9999")
+    assert passed is False
+    assert "unknown" in reason.lower() or "not found" in reason.lower()
+
+
+@pytest.mark.asyncio
+async def test_gate2_passes_when_confirmation_rate_beats_edge_weight():
+    mock_client = AsyncMock()
+    mock_client.execute_cypher.return_value = [{"weight": 0.5}]
+    from backend.knowledge_graph.curator import gate2_confidence_calibration
+
+    passed, reason = await gate2_confidence_calibration(mock_client, "P0301", confirmation_rate=0.75)
+    assert passed is True
+
+
+@pytest.mark.asyncio
+async def test_gate2_fails_when_no_improvement():
+    mock_client = AsyncMock()
+    mock_client.execute_cypher.return_value = [{"weight": 0.9}]
+    from backend.knowledge_graph.curator import gate2_confidence_calibration
+
+    passed, reason = await gate2_confidence_calibration(mock_client, "P0301", confirmation_rate=0.6)
+    assert passed is False
+
+
+def test_gate3_passes_for_non_safety_dtc():
+    from backend.knowledge_graph.curator import gate3_no_safety_regression
+
+    passed, reason = gate3_no_safety_regression(dtc_code="P1234", denial_rate=0.9)
+    assert passed is True
+
+
+def test_gate3_fails_for_safety_dtc_with_high_denial():
+    from backend.knowledge_graph.curator import gate3_no_safety_regression
+
+    passed, reason = gate3_no_safety_regression(dtc_code="P0301", denial_rate=0.8)
+    assert passed is False
+    assert "safety" in reason.lower()
