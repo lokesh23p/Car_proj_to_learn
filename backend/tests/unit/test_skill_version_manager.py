@@ -36,3 +36,39 @@ async def test_calculate_success_rate_no_outcomes_defaults_to_zero():
     from backend.knowledge_graph.skill_version_manager import calculate_success_rate
     rate = await calculate_success_rate(mock_client, "P0301", "Toyota/Corolla")
     assert rate == 0.0
+
+
+@pytest.mark.asyncio
+async def test_promote_proposal_creates_skill_version():
+    mock_client = AsyncMock()
+    # Calls in order:
+    # 1. fetch proposal
+    # 2. fetch current SkillVersion
+    # 3. calculate_success_rate (outcome query)
+    # 4. create new SkillVersion node
+    # 5. SUPERSEDES edge
+    # 6. mark proposal promoted
+    mock_client.execute_cypher.side_effect = [
+        [{"id": "prop-abc", "dtc_pattern": "P0301", "vehicle_class": "Toyota/Corolla",
+          "proposed_change": "Increase weight", "supporting_trace_ids": '["t1","t2","t3"]'}],
+        [{"skill_name": "dtc-pattern-analysis", "version": "0.1.0", "version_id": "sv-001"}],
+        [{"total": 5, "confirmed": 4}],  # success_rate query
+        [],  # CREATE new SkillVersion
+        [],  # SUPERSEDES edge
+        [],  # mark proposal promoted
+    ]
+    from backend.knowledge_graph.skill_version_manager import promote_proposal
+    result = await promote_proposal(mock_client, "prop-abc")
+    assert result["new_version"] == "0.2.0"
+    assert result["skill_name"] == "dtc-pattern-analysis"
+    assert result["success_rate"] == pytest.approx(0.8)
+    assert mock_client.execute_cypher.call_count == 6
+
+
+@pytest.mark.asyncio
+async def test_promote_proposal_missing_returns_error():
+    mock_client = AsyncMock()
+    mock_client.execute_cypher.return_value = []  # proposal not found
+    from backend.knowledge_graph.skill_version_manager import promote_proposal
+    result = await promote_proposal(mock_client, "prop-missing")
+    assert result.get("error") is not None
