@@ -471,6 +471,8 @@ KNOWN_METHODS = frozenset({
     "start_repair_workflow",
     "step_outcome",
     "repair_completed",
+    "list_pending_reviews",
+    "submit_skill_review",
 })
 
 
@@ -1489,6 +1491,101 @@ async def handle_repair_completed(
     return {"status": "ok", "diagnosis_id": diagnosis_id, "outcome": outcome}
 
 
+async def handle_list_pending_reviews(
+    params: dict[str, Any], bus: Any
+) -> dict[str, Any]:
+    """Return all curator_approved PendingProposal nodes awaiting human decision.
+
+    Returns:
+        {"result": {"count": int, "proposals": list[dict]}}
+    """
+    if _age_client is None:
+        return {"result": {"count": 0, "proposals": []}}
+
+    rows = await _age_client.execute_cypher(
+        graph="autodiag_procedural",
+        query="""
+            MATCH (p:PendingProposal {status: 'curator_approved'})
+            RETURN p.id                    AS id,
+                   p.dtc_pattern           AS dtc_pattern,
+                   p.vehicle_class         AS vehicle_class,
+                   p.evidence_count        AS evidence_count,
+                   p.confirmation_rate     AS confirmation_rate,
+                   p.denial_rate           AS denial_rate,
+                   p.proposed_change       AS proposed_change,
+                   p.supporting_trace_ids  AS supporting_trace_ids,
+                   p.curator_reason        AS curator_reason,
+                   p.created_at            AS created_at
+            ORDER BY p.created_at DESC
+        """,
+        columns=[
+            "id", "dtc_pattern", "vehicle_class", "evidence_count",
+            "confirmation_rate", "denial_rate", "proposed_change",
+            "supporting_trace_ids", "curator_reason", "created_at",
+        ],
+    )
+
+    import json as _json  # noqa: PLC0415
+    proposals = [
+        {**row, "supporting_trace_ids": _json.loads(row.get("supporting_trace_ids") or "[]")}
+        for row in rows
+    ]
+    return {"result": {"count": len(proposals), "proposals": proposals}}
+
+
+async def handle_submit_skill_review(
+    params: dict[str, Any], bus: Any
+) -> dict[str, Any]:
+    """Record a technician approve/deny decision on a curator_approved proposal.
+
+    Expected params:
+        proposal_id (str): The PendingProposal to review.
+        decision (str): 'approve' or 'deny'.
+        technician_id (str, optional): Audit identifier.
+        notes (str, optional): Free-text technician comment.
+
+    Returns:
+        {"result": {"status": "approved"|"denied", "proposal_id": str}}
+        or {"error": {"code": -32602, "message": str}} on invalid input.
+    """
+    proposal_id = params.get("proposal_id")
+    decision = params.get("decision")
+
+    if not proposal_id:
+        return {"error": {"code": INVALID_PARAMS, "message": "proposal_id is required"}}
+    if decision not in ("approve", "deny"):
+        return {"error": {"code": INVALID_PARAMS, "message": "decision must be 'approve' or 'deny'"}}
+
+    if _age_client is None:
+        return {"error": {"code": INTERNAL_ERROR, "message": "Knowledge graph unavailable"}}
+
+    new_status = "human_approved" if decision == "approve" else "human_denied"
+
+    await _age_client.execute_cypher(
+        graph="autodiag_procedural",
+        query="""
+            MATCH (p:PendingProposal {id: $id})
+            SET p.status           = $status,
+                p.technician_id    = $technician_id,
+                p.technician_notes = $notes,
+                p.reviewed_at      = $ts
+        """,
+        params={
+            "id":            proposal_id,
+            "status":        new_status,
+            "technician_id": params.get("technician_id") or "",
+            "notes":         params.get("notes") or "",
+            "ts":            time.time(),
+        },
+    )
+
+    logger.info(
+        "Human review: %s proposal=%s technician=%s",
+        new_status, proposal_id, params.get("technician_id", "unknown"),
+    )
+    return {"result": {"status": decision + "d", "proposal_id": proposal_id}}
+
+
 async def dispatch(method: str, params: dict[str, Any], bus: EventBus) -> dict[str, Any]:
     match method:
         case "user_message":
@@ -1507,6 +1604,10 @@ async def dispatch(method: str, params: dict[str, Any], bus: EventBus) -> dict[s
             return await handle_step_outcome(params, bus)
         case "repair_completed":
             return await handle_repair_completed(params, bus)
+        case "list_pending_reviews":
+            return await handle_list_pending_reviews(params, bus)
+        case "submit_skill_review":
+            return await handle_submit_skill_review(params, bus)
         case _:
             raise KeyError(method)
 
