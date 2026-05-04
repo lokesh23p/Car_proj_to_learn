@@ -14,8 +14,10 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import dataclass, field
+from typing import Any
 
 from backend.knowledge_graph.age_client import AsyncAGEClient
+from backend.knowledge_graph.reflector import MIN_EVIDENCE
 
 logger = logging.getLogger("autodiag.knowledge_graph.curator")
 
@@ -109,3 +111,91 @@ def gate3_no_safety_regression(
             f"{denial_rate:.2f} would reduce weight - requires manual review"
         )
     return True, f"No safety regression detected for {dtc_code}"
+
+
+def gate4_cost_budget(evidence_count: int) -> tuple[bool, str]:
+    """Gate 4: evidence_count must be within sanity ceiling."""
+    if evidence_count <= _MAX_EVIDENCE_BUDGET:
+        return True, f"evidence_count {evidence_count} within budget"
+    return False, (
+        f"Gate 4 failed: evidence_count {evidence_count} "
+        f"exceeds ceiling {_MAX_EVIDENCE_BUDGET}"
+    )
+
+
+def gate5_trace_citations(trace_ids: list[str]) -> tuple[bool, str]:
+    """Gate 5: at least MIN_EVIDENCE supporting trace IDs must be cited."""
+    if len(trace_ids) >= MIN_EVIDENCE:
+        return True, f"{len(trace_ids)} supporting traces cited"
+    return False, (
+        f"Gate 5 failed: only {len(trace_ids)} supporting traces, "
+        f"need at least {MIN_EVIDENCE}"
+    )
+
+
+async def evaluate_proposal(
+    age_client: AsyncAGEClient,
+    proposal: Any,
+) -> CuratorVerdict:
+    """Run all 5 gates against a proposal, failing fast on first rejection."""
+    passed, reason = await gate1_semantic_equivalence(age_client, proposal.dtc_pattern)
+    if not passed:
+        return CuratorVerdict(
+            proposal_id=proposal.proposal_id,
+            approved=False,
+            failed_gate=1,
+            reason=reason,
+            supporting_trace_ids=proposal.supporting_trace_ids,
+        )
+
+    passed, reason = await gate2_confidence_calibration(
+        age_client,
+        proposal.dtc_pattern,
+        proposal.confirmation_rate,
+    )
+    if not passed:
+        return CuratorVerdict(
+            proposal_id=proposal.proposal_id,
+            approved=False,
+            failed_gate=2,
+            reason=reason,
+            supporting_trace_ids=proposal.supporting_trace_ids,
+        )
+
+    passed, reason = gate3_no_safety_regression(proposal.dtc_pattern, proposal.denial_rate)
+    if not passed:
+        return CuratorVerdict(
+            proposal_id=proposal.proposal_id,
+            approved=False,
+            failed_gate=3,
+            reason=reason,
+            supporting_trace_ids=proposal.supporting_trace_ids,
+        )
+
+    passed, reason = gate4_cost_budget(proposal.evidence_count)
+    if not passed:
+        return CuratorVerdict(
+            proposal_id=proposal.proposal_id,
+            approved=False,
+            failed_gate=4,
+            reason=reason,
+            supporting_trace_ids=proposal.supporting_trace_ids,
+        )
+
+    passed, reason = gate5_trace_citations(proposal.supporting_trace_ids)
+    if not passed:
+        return CuratorVerdict(
+            proposal_id=proposal.proposal_id,
+            approved=False,
+            failed_gate=5,
+            reason=reason,
+            supporting_trace_ids=proposal.supporting_trace_ids,
+        )
+
+    return CuratorVerdict(
+        proposal_id=proposal.proposal_id,
+        approved=True,
+        failed_gate=None,
+        reason="All 5 gates passed",
+        supporting_trace_ids=proposal.supporting_trace_ids,
+    )
