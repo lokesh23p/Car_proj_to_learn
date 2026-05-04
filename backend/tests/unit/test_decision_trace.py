@@ -28,9 +28,13 @@ class TestCreateTrace:
             session_id="sess-1",
             diagnosis={"summary": "Spark plug", "confidence": 0.8, "evidence": []},
             dtc_codes=["P0301"],
+            vehicle_class="Toyota/Corolla",
         )
         assert trace_id.startswith("trace-")
         assert len(trace_id) == len("trace-") + 16
+        # Verify vehicle_class was written to the CREATE params
+        first_call_params = client.execute_cypher.call_args_list[0].kwargs["params"]
+        assert first_call_params["vehicle_class"] == "Toyota/Corolla"
 
     @pytest.mark.asyncio
     async def test_creates_node_and_links_dtcs(self):

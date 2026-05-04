@@ -39,6 +39,7 @@ class DecisionTrace:
     alternatives: list[dict[str, Any]]
     confidence: float
     safety_critical: bool
+    vehicle_class: str = "unknown"
     dtc_codes: list[str] = field(default_factory=list)
     root_cause_part_uid: str | None = None
 
@@ -48,6 +49,7 @@ async def create_trace(
     session_id: str,
     diagnosis: dict[str, Any],
     dtc_codes: list[str],
+    vehicle_class: str = "unknown",
 ) -> str:
     """Persist a new DecisionTrace node from a diagnosis dict.
 
@@ -56,6 +58,8 @@ async def create_trace(
         session_id: Current diagnostic session ID.
         diagnosis: A :class:`~backend.core.state.Diagnosis` dict from the engine.
         dtc_codes: Active DTC codes in the session (e.g. ``["P0301", "P0303"]``).
+        vehicle_class: ``"{make}/{model}"`` string for reflector grouping, e.g.
+            ``"Toyota/Corolla"``.  Defaults to ``"unknown"``.
 
     Returns:
         The new trace_id string (``"trace-<16hex>"``).
@@ -78,7 +82,8 @@ async def create_trace(
                     rationale: $rationale,
                     alternatives: $alternatives,
                     confidence: $confidence,
-                    safety_critical: $safety_critical
+                    safety_critical: $safety_critical,
+                    vehicle_class: $vehicle_class
                 })
             """,
             params={
@@ -90,6 +95,7 @@ async def create_trace(
                 "alternatives": alternatives_json,
                 "confidence": float(diagnosis.get("confidence") or 0.0),
                 "safety_critical": bool(diagnosis.get("safety_critical") or False),
+                "vehicle_class": vehicle_class,
             },
         )
 

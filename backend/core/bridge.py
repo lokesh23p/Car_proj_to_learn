@@ -84,6 +84,7 @@ _vin_reader: Optional[VinReader] = None
 _dtc_reader: Optional[DtcReader] = None
 _pid_reader: Optional[PidReader] = None
 _engine: Any | None = None
+_repair_replan_agent: Any | None = None
 
 # ── simulator singleton (lazy) ────────────────────────────────────────────────
 
@@ -220,7 +221,7 @@ def _stream_thresholds_for_session(session: dict[str, Any]) -> dict[str, dict[st
 def _evaluate_stream_thresholds(
     pids: dict[str, float],
     session: dict[str, Any],
-) -> tuple[list[str], dict[str, str]]:
+) -> tuple[list[str], dict[str, dict[str, Any]]]:
     """Return warning-or-worse stream PIDs and critical alerts by stream PID."""
     from backend.services.connector.elm327_simulator import _PID_META
 
@@ -230,7 +231,7 @@ def _evaluate_stream_thresholds(
 
     by_pid, by_name = _index_thresholds(thresholds)
     anomaly_flags: list[str] = []
-    critical_alerts: dict[str, str] = {}
+    critical_alerts: dict[str, dict[str, Any]] = {}
 
     for stream_pid, value in pids.items():
         meta = _PID_META.get(stream_pid, {})
@@ -250,9 +251,51 @@ def _evaluate_stream_thresholds(
         if anomaly.get("severity") == "critical":
             unit = str(anomaly.get("unit") or meta.get("unit") or "")
             name = str(anomaly.get("name") or meta.get("name") or stream_pid)
-            critical_alerts[stream_pid] = f"{name} {value:.1f}{unit} (critical)"
+            critical_alerts[stream_pid] = {
+                "id": stream_pid,
+                "pid": stream_pid,
+                "sensor_name": name,
+                "value": float(value),
+                "threshold": float(anomaly.get("threshold") or value),
+                "unit": unit,
+                "band": anomaly.get("band"),
+                "timestamp": time.time(),
+                "message": _critical_alert_label(name, float(value), unit),
+            }
 
     return anomaly_flags, critical_alerts
+
+
+def _critical_alert_label(name: str, value: float, unit: str) -> str:
+    return f"{name} {value:.1f}{unit} (critical)"
+
+
+def _log_new_stream_critical_alerts(
+    session: dict[str, Any],
+    critical_alerts_by_pid: dict[str, dict[str, Any]],
+    new_crit_pids: set[str],
+) -> None:
+    audit_log = session.setdefault("audit_log", [])
+    for pid in sorted(new_crit_pids):
+        alert = critical_alerts_by_pid.get(pid)
+        if not alert:
+            continue
+        audit_log.append(
+            {
+                "timestamp": time.time(),
+                "agent": "sensor_stream",
+                "action": "critical_alert",
+                "inputs": {"pid": pid},
+                "outputs": {
+                    "pid": pid,
+                    "sensor_name": alert.get("sensor_name"),
+                    "value": alert.get("value"),
+                    "threshold": alert.get("threshold"),
+                    "unit": alert.get("unit"),
+                    "band": alert.get("band"),
+                },
+            }
+        )
 
 
 def _check_stream_thresholds(
@@ -266,7 +309,14 @@ def _check_stream_thresholds(
         (caller is responsible for deduplication across ticks).
     """
     anomaly_flags, critical_alerts = _evaluate_stream_thresholds(pids, session)
-    return anomaly_flags, list(critical_alerts.values())
+    return anomaly_flags, [
+        str(alert.get("message") or _critical_alert_label(
+            str(alert.get("sensor_name") or pid),
+            float(alert.get("value") or 0),
+            str(alert.get("unit") or ""),
+        ))
+        for pid, alert in critical_alerts.items()
+    ]
 
 
 # ── sensor stream background task ─────────────────────────────────────────────
@@ -307,10 +357,11 @@ async def _sensor_stream_loop(
         current_crit = set(critical_alerts_by_pid)
         new_crit_pids = current_crit - prev_crit_pids
         prev_crit_pids = current_crit
+        _log_new_stream_critical_alerts(session, critical_alerts_by_pid, new_crit_pids)
 
         # Build chat alerts only for newly-critical PIDs
         critical_alerts = [
-            critical_alerts_by_pid[pid]
+            str(critical_alerts_by_pid[pid].get("message") or "")
             for pid in raw_pids
             if pid in new_crit_pids and pid in critical_alerts_by_pid
         ]
@@ -334,6 +385,11 @@ async def _sensor_stream_loop(
                     "pids": pid_readings,
                     "anomaly_flags": anomaly_flags,
                     "critical_alerts": critical_alerts,
+                    "critical_alert_details": [
+                        critical_alerts_by_pid[pid]
+                        for pid in raw_pids
+                        if pid in critical_alerts_by_pid
+                    ],
                     "timestamp": ts,
                 },
             }
@@ -364,6 +420,15 @@ def set_engine(engine: Any | None) -> None:
 
 def get_engine() -> Any | None:
     return _engine
+
+
+def set_repair_replan_agent(agent: Any | None) -> None:
+    global _repair_replan_agent
+    _repair_replan_agent = agent
+
+
+def get_repair_replan_agent() -> Any | None:
+    return _repair_replan_agent
 
 
 def set_age_client(client: Any | None, updater: Any | None) -> None:
@@ -481,7 +546,10 @@ async def _maybe_write_traces(session_id: str, state: DiagnosticState) -> None:
         if not diag_id or diag_id in existing:
             continue
         try:
-            trace_id = await create_trace(_age_client, session_id, diag, dtc_codes)
+            make = state.get("make") or ""
+            model = state.get("model") or ""
+            vc = f"{make}/{model}" if make and model else "unknown"
+            trace_id = await create_trace(_age_client, session_id, diag, dtc_codes, vehicle_class=vc)
             existing[diag_id] = {
                 "trace_id": trace_id,
                 "primary_dtc": primary_dtc,
@@ -702,6 +770,25 @@ def _resolve_sequence_id(session: dict[str, Any], state: DiagnosticState) -> str
     return sequence_id
 
 
+def _resolve_workflow_diagnosis_id(state: DiagnosticState) -> str:
+    diagnosis_id = str(state.get("active_repair_diagnosis_id") or "").strip()
+    if diagnosis_id:
+        return diagnosis_id
+
+    diagnoses = state.get("diagnoses") or []
+    if not isinstance(diagnoses, list) or not diagnoses:
+        return ""
+
+    primary = diagnoses[0]
+    if not isinstance(primary, dict):
+        return ""
+
+    diagnosis_id = str(primary.get("id") or "").strip()
+    if diagnosis_id:
+        state["active_repair_diagnosis_id"] = diagnosis_id
+    return diagnosis_id
+
+
 async def _publish_workflow_start(
     *,
     session: dict[str, Any],
@@ -715,15 +802,33 @@ async def _publish_workflow_start(
 
     sequence_id = _resolve_sequence_id(session, state)
     session["_workflow_steps_fp"] = json.dumps(steps, sort_keys=True, default=str)
+    diagnosis_id = _resolve_workflow_diagnosis_id(state)
+    active_step = next(
+        (
+            int(step.get("index") or 0)
+            for step in steps
+            if not step.get("blocked") and step.get("outcome") in (None, "")
+        ),
+        int((steps[0] or {}).get("index") or 1),
+    )
     await bus.publish(
         "workflow.start",
         {
             "session_id": session_id,
             "steps": steps,
             "sequence_id": sequence_id,
-            "diagnosis_id": state.get("active_repair_diagnosis_id") or "",
+            "diagnosis_id": diagnosis_id,
+            "active_step": active_step,
         },
     )
+    if diagnosis_id:
+        await bus.publish(
+            "bridge.command",
+            {
+                "method": "diagnosis_status_updated",
+                "params": {"diagnosis_id": diagnosis_id, "status": "in_repair"},
+            },
+        )
     return len(steps), sequence_id
 
 
@@ -957,11 +1062,16 @@ async def handle_scan_request(params: dict[str, Any], bus: EventBus) -> dict[str
         {"session_id": session_id, "status": "Analyzing..."},
     )
 
+    session = get_session(session_id)
     state = _diagnostic_state(session_id)
-    if dtcs:
-        state["dtc_codes"] = list(dtcs)
-    if pids:
-        state["sensor_readings"] = list(pids)
+    state["dtc_codes"] = list(dtcs or [])
+    state["sensor_readings"] = list(pids or [])
+    state["diagnoses"] = []
+    state["repair_steps"] = []
+    state["selected_part_uid"] = None
+    state["active_repair_diagnosis_id"] = None
+    state["pending_commands"] = []
+    state["diagnosis_traces"] = {}
 
     synthetic = f"Scan request received ({scan_type}). Route through scan node."
     state.setdefault("messages", []).append({"role": "user", "content": synthetic})
@@ -1152,6 +1262,7 @@ async def handle_step_outcome(
         else params.get("reason")
     )
     details_str = str(details).strip() if details else None
+    session = get_session(session_id)
     state = _diagnostic_state(session_id)
 
     TroubleshootAgent.record_step_outcome(
@@ -1165,6 +1276,7 @@ async def handle_step_outcome(
     next_index = step_index + 1
     has_next = next_index <= len(steps)
     ai_response: dict[str, Any] | None = None
+    replan_result: dict[str, Any] | None = None
 
     if outcome in {"pass", "skip"} and has_next:
         next_step = next((s for s in steps if int(s.get("index", 0)) == next_index), None)
@@ -1177,21 +1289,36 @@ async def handle_step_outcome(
                 "citations": [],
             }
     elif outcome == "fail":
+        agent = _repair_replan_agent or TroubleshootAgent()
+        replan_result = await agent.replan_after_step_failure(
+            state,
+            step_index=step_index,
+            details=details_str,
+        )
+        steps = state.get("repair_steps") or []
         ai_response = {
-            "text": "Let me reassess based on that issue before continuing.",
-            "confidence": 0.7,
+            "text": replan_result.get("message")
+            or "Let me reassess based on that issue before continuing.",
+            "confidence": 0.78 if replan_result.get("status") == "updated_workflow" else 0.55,
             "diagnoses": [],
             "citations": [],
         }
 
-    get_session(session_id)["diagnostic_state"] = state
+    session["diagnostic_state"] = state
     commands = _drain_pending_commands(state)
     for cmd in commands:
         await bus.publish("bridge.command", cmd)
     if ai_response:
         await bus.publish("chat.ai_response", ai_response)
+    if replan_result and replan_result.get("status") == "updated_workflow":
+        await _publish_workflow_start(
+            session=session,
+            session_id=session_id,
+            state=state,
+            bus=bus,
+        )
 
-    return {
+    response = {
         "status": "ok",
         "method": "step_outcome",
         "session_id": session_id,
@@ -1201,6 +1328,16 @@ async def handle_step_outcome(
         "commands": commands,
         "ai_response": ai_response,
     }
+    if replan_result is not None:
+        response.update(
+            {
+                "replanned": replan_result.get("status") == "updated_workflow",
+                "replan_status": replan_result.get("status"),
+                "issue_type": replan_result.get("issue_type"),
+                "step_count": replan_result.get("step_count", len(steps)),
+            }
+        )
+    return response
 
 
 async def handle_part_selected(params: dict[str, Any], bus: EventBus) -> dict[str, Any]:

@@ -1,4 +1,7 @@
 # backend/tests/unit/test_reflector.py
+import pytest
+from unittest.mock import AsyncMock
+
 from backend.knowledge_graph.reflector import ReflectionProposal
 
 
@@ -21,10 +24,6 @@ def test_reflection_proposal_fields():
 def test_reflection_proposal_insufficient_evidence():
     from backend.knowledge_graph.reflector import MIN_EVIDENCE
     assert MIN_EVIDENCE == 3
-
-
-import pytest
-from unittest.mock import AsyncMock
 
 
 @pytest.mark.asyncio

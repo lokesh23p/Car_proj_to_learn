@@ -76,7 +76,7 @@ async def query_patterns(age_client: AsyncAGEClient) -> list[dict[str, Any]]:
                    count(o)                          AS evidence_count,
                    count(CASE WHEN o.status = 'confirmed' THEN 1 END) AS confirmed,
                    count(CASE WHEN o.status = 'denied'    THEN 1 END) AS denied,
-                   collect(t.id)                     AS trace_ids
+                   collect(DISTINCT t.id)            AS trace_ids
         """,
         columns=["dtc_code", "vehicle_class", "evidence_count", "confirmed", "denied", "trace_ids"],
     )
