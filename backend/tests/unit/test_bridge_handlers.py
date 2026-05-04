@@ -504,3 +504,56 @@ class TestStepOutcomeReplan:
         cmds = bus.commands()
         status_updates = [c for c in cmds if c.get("method") == "diagnosis_status_updated"]
         assert status_updates[0]["params"]["status"] == "resolved"
+
+
+# ── Task 5: handle_submit_skill_review ────────────────────────────────────────
+
+@pytest.mark.asyncio
+async def test_submit_skill_review_approve(bridge_with_mock_age):
+    bridge, mock_age = bridge_with_mock_age
+    mock_age.execute_cypher.return_value = []  # void SET
+    result = await bridge.handle_submit_skill_review(
+        {
+            "proposal_id": "prop-abc",
+            "decision": "approve",
+            "technician_id": "tech-01",
+            "notes": "Looks good",
+        },
+        None,
+    )
+    assert result["result"]["status"] == "approved"
+    assert result["result"]["proposal_id"] == "prop-abc"
+    mock_age.execute_cypher.assert_called_once()
+    call_params = mock_age.execute_cypher.call_args[1]["params"]
+    assert call_params["status"] == "human_approved"
+
+
+@pytest.mark.asyncio
+async def test_submit_skill_review_deny(bridge_with_mock_age):
+    bridge, mock_age = bridge_with_mock_age
+    mock_age.execute_cypher.return_value = []
+    result = await bridge.handle_submit_skill_review(
+        {"proposal_id": "prop-xyz", "decision": "deny", "technician_id": "tech-01"},
+        None,
+    )
+    assert result["result"]["status"] == "denied"
+    call_params = mock_age.execute_cypher.call_args[1]["params"]
+    assert call_params["status"] == "human_denied"
+
+
+@pytest.mark.asyncio
+async def test_submit_skill_review_invalid_decision(bridge_with_mock_age):
+    bridge, mock_age = bridge_with_mock_age
+    result = await bridge.handle_submit_skill_review(
+        {"proposal_id": "prop-abc", "decision": "maybe"},
+        None,
+    )
+    assert "error" in result
+    mock_age.execute_cypher.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_submit_skill_review_missing_proposal_id(bridge_with_mock_age):
+    bridge, mock_age = bridge_with_mock_age
+    result = await bridge.handle_submit_skill_review({"decision": "approve"}, None)
+    assert "error" in result

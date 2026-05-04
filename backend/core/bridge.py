@@ -1583,7 +1583,8 @@ async def handle_submit_skill_review(
         "Human review: %s proposal=%s technician=%s",
         new_status, proposal_id, params.get("technician_id", "unknown"),
     )
-    return {"result": {"status": decision + "d", "proposal_id": proposal_id}}
+    status_label = "approved" if decision == "approve" else "denied"
+    return {"result": {"status": status_label, "proposal_id": proposal_id}}
 
 
 async def dispatch(method: str, params: dict[str, Any], bus: EventBus) -> dict[str, Any]:
