@@ -557,3 +557,32 @@ async def test_submit_skill_review_missing_proposal_id(bridge_with_mock_age):
     bridge, mock_age = bridge_with_mock_age
     result = await bridge.handle_submit_skill_review({"decision": "approve"}, None)
     assert "error" in result
+
+
+# ── Task 6: handle_promote_skill_version ─────────────────────────────────────
+
+@pytest.mark.asyncio
+async def test_handle_promote_skill_version_success(bridge_with_mock_age):
+    bridge, mock_age = bridge_with_mock_age
+    from unittest.mock import patch, AsyncMock as AM
+    with patch(
+        "backend.knowledge_graph.skill_version_manager.promote_proposal",
+        new=AM(return_value={
+            "new_version": "0.2.0",
+            "skill_name": "dtc-pattern-analysis",
+            "success_rate": 0.8,
+            "new_version_id": "sv-new",
+        }),
+    ):
+        result = await bridge.handle_promote_skill_version(
+            {"proposal_id": "prop-abc"}, None
+        )
+    assert result["result"]["new_version"] == "0.2.0"
+    assert result["result"]["skill_name"] == "dtc-pattern-analysis"
+
+
+@pytest.mark.asyncio
+async def test_handle_promote_skill_version_missing_id(bridge_with_mock_age):
+    bridge, _ = bridge_with_mock_age
+    result = await bridge.handle_promote_skill_version({}, None)
+    assert "error" in result

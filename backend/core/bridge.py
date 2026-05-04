@@ -473,6 +473,7 @@ KNOWN_METHODS = frozenset({
     "repair_completed",
     "list_pending_reviews",
     "submit_skill_review",
+    "promote_skill_version",
 })
 
 
@@ -1587,6 +1588,32 @@ async def handle_submit_skill_review(
     return {"result": {"status": status_label, "proposal_id": proposal_id}}
 
 
+async def handle_promote_skill_version(
+    params: dict[str, Any], bus: Any
+) -> dict[str, Any]:
+    """Promote a human_approved PendingProposal to a new SkillVersion.
+
+    Expected params:
+        proposal_id (str): ID of the human_approved PendingProposal.
+
+    Returns:
+        {"result": {"new_version", "skill_name", "success_rate", "new_version_id"}}
+        or {"error": {...}} on failure.
+    """
+    proposal_id = params.get("proposal_id")
+    if not proposal_id:
+        return {"error": {"code": INVALID_PARAMS, "message": "proposal_id is required"}}
+    if _age_client is None:
+        return {"error": {"code": INTERNAL_ERROR, "message": "Knowledge graph unavailable"}}
+
+    from backend.knowledge_graph.skill_version_manager import promote_proposal
+    result = await promote_proposal(_age_client, proposal_id)
+
+    if "error" in result:
+        return {"error": {"code": INTERNAL_ERROR, "message": result["error"]}}
+    return {"result": result}
+
+
 async def dispatch(method: str, params: dict[str, Any], bus: EventBus) -> dict[str, Any]:
     match method:
         case "user_message":
@@ -1609,6 +1636,8 @@ async def dispatch(method: str, params: dict[str, Any], bus: EventBus) -> dict[s
             return await handle_list_pending_reviews(params, bus)
         case "submit_skill_review":
             return await handle_submit_skill_review(params, bus)
+        case "promote_skill_version":
+            return await handle_promote_skill_version(params, bus)
         case _:
             raise KeyError(method)
 
