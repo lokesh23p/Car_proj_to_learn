@@ -74,3 +74,107 @@ async def expand_traces(
         columns=["trace_id", "timestamp", "dtc_codes", "part_uid", "outcome_status"],
     )
     return rows
+
+
+import logging
+
+logger = logging.getLogger("autodiag.knowledge_graph.precedent_retrieval")
+
+_QDRANT_TOP_K_CANDIDATES = 50
+
+
+def _embed_query(text: str) -> list[float]:
+    """Embed query text with BGE-M3. Lazily loaded to avoid startup cost."""
+    from sentence_transformers import SentenceTransformer  # type: ignore
+    _model = SentenceTransformer("BAAI/bge-m3")
+    return _model.encode(text, normalize_embeddings=True).tolist()
+
+
+def _policy_score(outcome_status: str | None) -> float:
+    if outcome_status == "confirmed":
+        return 1.0
+    if outcome_status == "partial":
+        return 0.5
+    return 0.0
+
+
+def _entity_overlap(
+    trace_dtcs: list[str],
+    trace_part: str | None,
+    query_dtcs: list[str],
+    query_part: str | None,
+) -> float:
+    all_query = set(query_dtcs) | ({query_part} if query_part else set())
+    all_trace = set(trace_dtcs) | ({trace_part} if trace_part else set())
+    if not all_query:
+        return 0.0
+    return len(all_query & all_trace) / len(all_query)
+
+
+async def retrieve_precedents(
+    *,
+    age_client: AsyncAGEClient,
+    qdrant_client: Any,
+    dtc_codes: list[str],
+    part_uid: str | None,
+    query_text: str,
+    collection: str,
+    top_k: int = 5,
+) -> list[dict[str, Any]]:
+    """Return up to *top_k* past DecisionTraces most relevant to the current context.
+
+    Pipeline:
+        1. embed(query_text) → BGE-M3 dense vector
+        2. qdrant.search(top_k=50) → candidate trace IDs
+        3. expand_traces() → 1-hop AGE neighbours
+        4. score each candidate with score_candidate()
+        5. return top_k sorted by score DESC
+
+    Args:
+        age_client: Open AsyncAGEClient.
+        qdrant_client: AsyncQdrantClient (or compatible mock).
+        dtc_codes: Active DTC codes for entity overlap.
+        part_uid: Root-cause part UID for entity overlap (may be None).
+        query_text: Free-text query for dense embedding.
+        collection: Qdrant collection name for DecisionTrace vectors.
+        top_k: Maximum number of results to return.
+
+    Returns:
+        List of dicts: {trace_id, score, outcome_status, dtc_codes, part_uid, timestamp}
+    """
+    vector = _embed_query(query_text)
+
+    hits = await qdrant_client.search(
+        collection_name=collection,
+        query_vector=vector,
+        limit=_QDRANT_TOP_K_CANDIDATES,
+        with_payload=True,
+    )
+    candidate_ids = [h.payload.get("trace_id") for h in hits if h.payload.get("trace_id")]
+    semantic_scores = {h.payload.get("trace_id"): h.score for h in hits}
+
+    if not candidate_ids:
+        return []
+
+    neighbours = await expand_traces(age_client, candidate_ids)
+
+    now = time.time()
+    scored: list[dict[str, Any]] = []
+    for row in neighbours:
+        tid = row["trace_id"]
+        age_days = (now - float(row.get("timestamp") or now)) / 86400
+        s = score_candidate(
+            semantic_sim=float(semantic_scores.get(tid, 0.0)),
+            entity_overlap=_entity_overlap(
+                row.get("dtc_codes") or [],
+                row.get("part_uid"),
+                dtc_codes,
+                part_uid,
+            ),
+            policy_score=_policy_score(row.get("outcome_status")),
+            recency_days=max(0.0, age_days),
+        )
+        scored.append({**row, "score": s})
+
+    scored.sort(key=lambda x: x["score"], reverse=True)
+    return scored[:top_k]

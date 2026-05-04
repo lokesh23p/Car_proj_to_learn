@@ -44,3 +44,41 @@ async def test_expand_traces_empty_ids():
     results = await expand_traces(mock_client, [])
     assert results == []
     mock_client.execute_cypher.assert_not_called()
+
+
+from unittest.mock import patch
+import time
+
+
+@pytest.mark.asyncio
+async def test_retrieve_precedents_returns_top5():
+    mock_age = AsyncMock()
+    mock_qdrant = AsyncMock()
+
+    # Qdrant returns 6 hit IDs, expand returns 6 rows
+    mock_qdrant.search.return_value = [
+        MagicMock(payload={"trace_id": f"trace-{i}"}, score=0.9 - i * 0.1)
+        for i in range(6)
+    ]
+    now = time.time()
+    mock_age.execute_cypher.return_value = [
+        {"trace_id": f"trace-{i}", "timestamp": now - i * 86400,
+         "dtc_codes": ["P0301"], "part_uid": "ENG.SPARK.CYL1", "outcome_status": "confirmed"}
+        for i in range(6)
+    ]
+
+    from backend.knowledge_graph.precedent_retrieval import retrieve_precedents
+    with patch("backend.knowledge_graph.precedent_retrieval._embed_query", return_value=[0.1] * 768):
+        results = await retrieve_precedents(
+            age_client=mock_age,
+            qdrant_client=mock_qdrant,
+            dtc_codes=["P0301"],
+            part_uid="ENG.SPARK.CYL1",
+            query_text="misfire cylinder 1",
+            collection="decision_traces",
+            top_k=5,
+        )
+
+    assert len(results) <= 5
+    # First result should be highest scored
+    assert results[0]["score"] >= results[-1]["score"]
