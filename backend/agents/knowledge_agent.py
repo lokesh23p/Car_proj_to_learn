@@ -36,14 +36,58 @@ logger = logging.getLogger("autodiag.agents.knowledge")
 
 MAX_TEXT_CHUNKS = 5
 MAX_DIAGRAMS = 2
+KNOWLEDGE_MAX_TOKENS = 1200
+KNOWLEDGE_TEMPERATURE = 1.0
 NO_MATCH_ANSWER = (
     "I couldn't find this in the available manuals. Try rephrasing, or "
     "scan the vehicle for additional context."
+)
+RAG_DISABLED_SYSTEM_PROMPT = (
+    "You are AutoDiag's vehicle diagnostics assistant. "
+    "Help with symptoms, DTCs, repair reasoning, safety warnings, and next checks. "
+    "Answer with at most 6 concise checks. Stop after the checklist. "
+    "Do not claim manual citations."
 )
 
 
 def _rag_disabled() -> bool:
     return (os.getenv("AUTODIAG_DISABLE_RAG", "0").strip().lower() in {"1", "true", "yes", "on"})
+
+
+def _format_telemetry_context(state: DiagnosticState) -> str:
+    """Build a readable telemetry block from whatever is live in state.
+
+    Returns empty string if no telemetry is present.
+    """
+    parts: list[str] = []
+
+    vehicle = " ".join(
+        filter(None, [str(state.get("year", "")), state.get("make", ""), state.get("model", "")])
+    ).strip()
+    if vehicle:
+        parts.append(f"Vehicle: {vehicle}")
+
+    dtcs = state.get("dtc_codes") or []
+    if dtcs:
+        lines = ", ".join(
+            f"{d['code']} — {d.get('description', '')} ({d.get('severity', '')})"
+            for d in dtcs
+        )
+        parts.append(f"Active DTCs: {lines}")
+
+    sensors = state.get("sensor_readings") or []
+    if sensors:
+        lines = ", ".join(
+            f"{s.get('name', s['pid'])}: {s['value']} {s.get('unit', '')}" for s in sensors
+        )
+        parts.append(f"Live sensors: {lines}")
+
+    anomalies = state.get("anomaly_flags") or []
+    if anomalies:
+        lines = ", ".join(str(a.get("description", a)) for a in anomalies[:5])
+        parts.append(f"Anomalies: {lines}")
+
+    return "\n".join(parts)
 
 # Query-type → dispatch keyword sets (task §1 classification spec)
 _SPEC_KEYWORDS = (
@@ -77,7 +121,7 @@ manuals." Do not invent torque values, specs, or part numbers.
 
 ## References
 {references_block}
-
+{past_cases}
 ## Answer
 Respond in 1-3 short paragraphs, plain text, with inline citations."""
 
@@ -124,13 +168,44 @@ class KnowledgeAgent(AgentInterface):
         references = _build_references(text_hits, diagram_hits, torque_hits)
         citations = _build_citations(references)
 
+        precedents: list[dict] = []
+        if not _rag_disabled():
+            age_client = self.tools.get("age_client")
+            qdrant_client = self.tools.get("qdrant_client")
+            if age_client and qdrant_client:
+                try:
+                    from backend.knowledge_graph.precedent_retrieval import retrieve_precedents
+                    dtc_codes = [d["code"] for d in (state.get("dtc_codes") or []) if d.get("code")]
+                    precedents = await retrieve_precedents(
+                        age_client=age_client,
+                        qdrant_client=qdrant_client,
+                        dtc_codes=dtc_codes,
+                        part_uid=state.get("selected_part_uid"),
+                        query_text=question,
+                        collection="decision_traces",
+                        top_k=5,
+                    )
+                except Exception:
+                    logger.warning("precedent retrieval failed, continuing without", exc_info=True)
+
+        rag_fallback_used = False
         if retrieval_blocked:
-            answer = NO_MATCH_ANSWER
-            llm_error = (
-                "RAG disabled by AUTODIAG_DISABLE_RAG"
-                if rag_disabled
-                else "retrieval unavailable (missing vehicle_profile_id or retriever)"
-            )
+            if rag_disabled and self.llm is not None:
+                try:
+                    answer = await self._llm_fallback(state, question)
+                    llm_error = None
+                    rag_fallback_used = True
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("knowledge.llm_fallback failed: %s", exc)
+                    answer = NO_MATCH_ANSWER
+                    llm_error = str(exc)
+            else:
+                answer = NO_MATCH_ANSWER
+                llm_error = (
+                    "RAG disabled by AUTODIAG_DISABLE_RAG"
+                    if rag_disabled
+                    else "retrieval unavailable (missing vehicle_profile_id or retriever)"
+                )
         elif retrieval_error:
             # Qdrant/retriever raised during search — treat as a terminal error so
             # the graph does not bounce supervisor ↔ knowledge until recursion_limit.
@@ -144,7 +219,7 @@ class KnowledgeAgent(AgentInterface):
             answer = NO_MATCH_ANSWER
             llm_error = "no_references_found"
         else:
-            prompt = self._render_prompt(state, question, query_type, references)
+            prompt = self._render_prompt(state, question, query_type, references, precedents)
             answer, llm_error = await self._call_llm(prompt)
             if llm_error:
                 answer = _deterministic_answer_from_references(
@@ -168,10 +243,10 @@ class KnowledgeAgent(AgentInterface):
         # Routing contract:
         # - llm_error set (LLM failure, Qdrant down, retrieval blocked) → END
         #   Prevents supervisor ↔ knowledge ping-pong when infrastructure is absent.
-        # - llm_error None, references empty (genuine zero results) → supervisor
-        #   Allows supervisor to try a different specialist.
-        # - llm_error None, references present → supervisor (answered, may need follow-up)
-        next_agent = "END" if (llm_error or self.llm is None) else "supervisor"
+        # - rag_fallback_used (answered via LLM without RAG) → END
+        #   Supervisor has no memory of visited nodes; re-routing here repeats the call.
+        # - llm_error None, references present → supervisor (answered from RAG, follow-up ok)
+        next_agent = "END" if (llm_error or self.llm is None or rag_fallback_used) else "supervisor"
         state["next_agent"] = next_agent
         state.setdefault("audit_log", []).append(
             {
@@ -274,6 +349,7 @@ class KnowledgeAgent(AgentInterface):
         question: str,
         query_type: str,
         references: list[dict[str, Any]],
+        precedents: list[dict[str, Any]] | None = None,
     ) -> str:
         return KNOWLEDGE_PROMPT.format(
             make=state.get("make", "unknown"),
@@ -283,6 +359,7 @@ class KnowledgeAgent(AgentInterface):
             question=question,
             query_type=query_type,
             references_block=_format_references_block(references),
+            past_cases=_format_past_cases(precedents or []),
         )
 
     async def _call_llm(self, prompt: str) -> tuple[str, str | None]:
@@ -301,8 +378,8 @@ class KnowledgeAgent(AgentInterface):
                     },
                     {"role": "user", "content": prompt},
                 ],
-                max_tokens=500,
-                temperature=0.2,
+                max_tokens=KNOWLEDGE_MAX_TOKENS,
+                temperature=KNOWLEDGE_TEMPERATURE,
             )
             text = getattr(response, "text", "") or ""
             if getattr(response, "is_error", False):
@@ -311,6 +388,28 @@ class KnowledgeAgent(AgentInterface):
         except Exception as exc:  # noqa: BLE001
             logger.warning("knowledge llm call failed: %s", exc)
             return "", f"{type(exc).__name__}: {exc}"
+
+    async def _llm_fallback(self, state: DiagnosticState, question: str) -> str:
+        """Call the LLM as a general automotive assistant without RAG context."""
+        telemetry = _format_telemetry_context(state)
+        system_content = RAG_DISABLED_SYSTEM_PROMPT
+        if telemetry:
+            system_content += (
+                "\n\nCurrent vehicle state (use only if the question is about it):\n"
+                + telemetry
+            )
+        response = await self.llm.complete(
+            messages=[
+                {"role": "system", "content": system_content},
+                {"role": "user", "content": question},
+            ],
+            max_tokens=KNOWLEDGE_MAX_TOKENS,
+            temperature=KNOWLEDGE_TEMPERATURE,
+        )
+        text = getattr(response, "text", "") or ""
+        if getattr(response, "is_error", False):
+            raise RuntimeError(getattr(response, "error", "llm error"))
+        return text
 
     def _emit_3d_commands(
         self,
@@ -512,6 +611,22 @@ def _format_references_block(references: list[dict[str, Any]]) -> str:
         lines.append(header)
         lines.append(f"    {ref.get('text', '')}")
     return "\n".join(lines)
+
+
+def _format_past_cases(precedents: list[dict[str, Any]]) -> str:
+    """Format top precedent traces as a ## Past Cases prompt section."""
+    if not precedents:
+        return ""
+    lines = ["\n## Past Cases"]
+    for i, p in enumerate(precedents[:5], start=1):
+        status = p.get("outcome_status", "unknown")
+        dtcs = ", ".join(p.get("dtc_codes") or []) or "—"
+        part = p.get("part_uid") or "—"
+        score = f"{p.get('score', 0.0):.2f}"
+        lines.append(
+            f"[Case {i}] DTCs: {dtcs} | Part: {part} | Outcome: {status} | Relevance: {score}"
+        )
+    return "\n".join(lines) + "\n"
 
 
 def _deterministic_answer_from_references(
