@@ -159,3 +159,30 @@ async def test_evaluate_proposal_fails_gate1():
     verdict = await evaluate_proposal(mock_client, proposal)
     assert verdict.approved is False
     assert verdict.failed_gate == 1
+
+
+@pytest.mark.asyncio
+async def test_run_curation_processes_pending_proposals():
+    mock_client = AsyncMock()
+    mock_client.execute_cypher.side_effect = [
+        [
+            {
+                "id": "prop-1",
+                "dtc_pattern": "P0301",
+                "vehicle_class": "Toyota/Corolla",
+                "evidence_count": 5,
+                "confirmation_rate": 0.8,
+                "denial_rate": 0.2,
+                "supporting_trace_ids": '["t1","t2","t3"]',
+                "proposed_change": "Increase weight",
+            }
+        ],
+        [{"count": 1}],
+        [{"weight": 0.4}],
+        [],
+    ]
+    from backend.knowledge_graph.curator import run_curation
+
+    verdicts = await run_curation(mock_client)
+    assert len(verdicts) == 1
+    assert verdicts[0].approved is True
