@@ -20,22 +20,6 @@
       "preview_image": "/assets/vehicles/generic_dev_vehicle/preview.webp"
     },
     {
-      "asset_id": "toyota_corolla_2020",
-      "make": "Toyota",
-      "model": "Corolla",
-      "year_range": [2019, 2023],
-      "generation": "E210",
-      "vin_patterns": ["^JTDB", "^JTDK", "^5YFS", "^2T1B"],
-      "vin_pattern_priority": 100,
-      "paths": {
-        "glb": "/assets/vehicles/toyota_corolla_2020/vehicle.glb",
-        "vehicle_profile": "backend/vehicle_profiles/toyota_corolla_2020.yaml",
-        "dtc_mesh_map": "/assets/vehicles/toyota_corolla_2020/dtc_mesh_map.json",
-        "disassembly_sequences": "/assets/vehicles/toyota_corolla_2020/disassembly_sequences.json"
-      },
-      "preview_image": "/assets/vehicles/toyota_corolla_2020/preview.webp"
-    },
-    {
       "asset_id": "generic_sedan",
       "make": "Generic",
       "model": "Sedan",

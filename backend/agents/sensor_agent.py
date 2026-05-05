@@ -24,6 +24,7 @@ reason about root cause. Otherwise it terminates the graph hop with
 """
 from __future__ import annotations
 
+from datetime import UTC, datetime
 import logging
 import math
 import time
@@ -31,6 +32,7 @@ from pathlib import Path
 from typing import Any
 
 from backend.core.interfaces.agent_interface import AgentInterface
+from backend.core.sensor_thresholds import default_profiles_root, load_profile_thresholds
 from backend.core.state import DiagnosticState
 
 logger = logging.getLogger("autodiag.agents.sensor")
@@ -43,17 +45,17 @@ IFOREST_CONTAMINATION = 0.05
 IFOREST_RANDOM_STATE = 42
 
 
+def _detection_timestamp() -> str:
+    """Return the UTC ISO time when an anomaly is detected."""
+    return datetime.now(UTC).replace(tzinfo=None).isoformat()
+
+
 # ── path helpers ─────────────────────────────────────────────────────
 
 
 def _default_profiles_root() -> Path:
-    """Locate ``backend/vehicle_profiles`` regardless of cwd."""
-    here = Path(__file__).resolve()
-    for parent in here.parents:
-        candidate = parent / "backend" / "vehicle_profiles"
-        if candidate.exists():
-            return candidate
-    return here.parents[1] / "vehicle_profiles"
+    """Backward-compatible alias for the shared profile root helper."""
+    return default_profiles_root()
 
 
 # ── agent ────────────────────────────────────────────────────────────
@@ -90,18 +92,24 @@ class SensorAgent(AgentInterface):
 
         anomalies: list[dict[str, Any]] = []
 
-        threshold_anoms = _threshold_check(readings, thresholds)
+        threshold_anoms = _threshold_check(readings, thresholds, history)
         anomalies.extend(threshold_anoms)
 
         z_anoms: list[dict[str, Any]] = []
+        zscore_skip_reason: str | None = None
         if len(history) >= Z_SCORE_WINDOW:
             z_anoms = _zscore_check(readings, history)
             anomalies.extend(z_anoms)
+        else:
+            zscore_skip_reason = (
+                f"Z-score skipped: {len(history)} history samples "
+                f"({Z_SCORE_WINDOW} required)"
+            )
+            logger.info(zscore_skip_reason)
 
         if_anoms: list[dict[str, Any]] = []
-        if len(history) >= IFOREST_MIN_SAMPLES:
-            if_anoms = _isolation_forest_check(readings, history)
-            anomalies.extend(if_anoms)
+        if_anoms, iforest_skip_reason = _isolation_forest_check(readings, history)
+        anomalies.extend(if_anoms)
 
         state["anomaly_flags"] = list(state.get("anomaly_flags") or []) + anomalies
         next_agent = "diagnostic" if anomalies else "END"
@@ -121,6 +129,8 @@ class SensorAgent(AgentInterface):
                     "threshold_anomalies": len(threshold_anoms),
                     "zscore_anomalies": len(z_anoms),
                     "iforest_anomalies": len(if_anoms),
+                    "zscore_skip_reason": zscore_skip_reason,
+                    "iforest_skip_reason": iforest_skip_reason,
                     "total_anomalies": len(anomalies),
                     "next_agent": next_agent,
                 },
@@ -142,26 +152,11 @@ class SensorAgent(AgentInterface):
     def _load_thresholds(self, profile_id: str) -> dict[str, dict[str, Any]]:
         if self._force_override:
             return self._threshold_cache["__override__"]
-        if not profile_id:
-            return {}
-        if profile_id in self._threshold_cache:
-            return self._threshold_cache[profile_id]
-        path = self._profiles_root / f"{profile_id}.yaml"
-        if not path.exists():
-            logger.warning("vehicle profile not found: %s", path)
-            self._threshold_cache[profile_id] = {}
-            return {}
-        try:
-            import yaml
-
-            data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("could not read profile %s: %s", path, exc)
-            self._threshold_cache[profile_id] = {}
-            return {}
-        thresholds = data.get("sensor_thresholds") or {}
-        self._threshold_cache[profile_id] = thresholds
-        return thresholds
+        return load_profile_thresholds(
+            profile_id,
+            profiles_root=self._profiles_root,
+            cache=self._threshold_cache,
+        )
 
 
 # ── Method 1: thresholds ─────────────────────────────────────────────
@@ -170,6 +165,7 @@ class SensorAgent(AgentInterface):
 def _threshold_check(
     readings: list[dict[str, Any]],
     thresholds: dict[str, dict[str, Any]],
+    history: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Compare each live reading against its profile's warning/critical bands."""
     if not readings or not thresholds:
@@ -186,6 +182,7 @@ def _threshold_check(
             continue
         anomaly = _evaluate_threshold(reading, value, entry)
         if anomaly is not None:
+            anomaly["trend"] = _trend_for_reading(history or [], reading)
             anomalies.append(anomaly)
     return anomalies
 
@@ -281,7 +278,7 @@ def _threshold_anomaly(
         "description": (
             f"{name or pid} = {value} {unit} crossed {band} ({threshold})".strip()
         ),
-        "timestamp": time.time(),
+        "timestamp": _detection_timestamp(),
     }
 
 
@@ -314,6 +311,7 @@ def _zscore_check(
             continue
         z = (value - mean) / std
         if abs(z) > Z_SCORE_THRESHOLD:
+            trend = _trend_from_values(samples[-10:])
             anomalies.append(
                 {
                     "pid": str(reading.get("pid") or key),
@@ -330,7 +328,8 @@ def _zscore_check(
                         float(mean + Z_SCORE_THRESHOLD * std),
                     ),
                     "score": float(abs(z)),
-                    "timestamp": time.time(),
+                    "trend": trend,
+                    "timestamp": _detection_timestamp(),
                     "description": (
                         f"{reading.get('name') or key} z={z:.2f} "
                         f"(μ={mean:.2f}, σ={std:.2f})"
@@ -352,6 +351,38 @@ def _group_history_by_pid(history: list[dict[str, Any]]) -> dict[str, list[float
             continue
         out.setdefault(key, []).append(v)
     return out
+
+
+def _trend_for_reading(
+    history: list[dict[str, Any]],
+    reading: dict[str, Any],
+) -> str:
+    key = _reading_key(reading)
+    if key is None:
+        return "unknown"
+    samples: list[tuple[float, float]] = []
+    for item in history:
+        if _reading_key(item) != key:
+            continue
+        try:
+            ts = float(item.get("timestamp", len(samples)))
+            value = float(item.get("value"))
+        except (TypeError, ValueError):
+            continue
+        samples.append((ts, value))
+    values = [value for _, value in sorted(samples, key=lambda sample: sample[0])[-10:]]
+    return _trend_from_values(values)
+
+
+def _trend_from_values(values: list[float]) -> str:
+    if len(values) < 3:
+        return "unknown"
+    a, b, c = values[-3:]
+    if a < b < c:
+        return "rising"
+    if a > b > c:
+        return "falling"
+    return "stable"
 
 
 def _reading_key(reading: dict[str, Any]) -> str | None:
@@ -379,22 +410,40 @@ def _mean_std(samples: list[float]) -> tuple[float, float]:
 def _isolation_forest_check(
     readings: list[dict[str, Any]],
     history: list[dict[str, Any]],
-) -> list[dict[str, Any]]:
+) -> tuple[list[dict[str, Any]], str | None]:
     """Multivariate outlier detection. Skips silently on any error."""
+    total_rows = len(history)
+    if total_rows < IFOREST_MIN_SAMPLES:
+        reason = (
+            f"IsolationForest skipped: only {total_rows} history samples "
+            f"({IFOREST_MIN_SAMPLES} required)"
+        )
+        logger.info(reason)
+        return [], reason
+
     try:
         import numpy as np
         from pyod.models.iforest import IForest
     except ImportError as exc:
         logger.info("isolation forest skipped — pyod not available: %s", exc)
-        return []
+        return [], f"IsolationForest skipped: pyod not available ({exc})"
 
     matrix, pid_order = _pivot_history_to_matrix(history)
     if matrix.shape[0] < IFOREST_MIN_SAMPLES or matrix.shape[1] == 0:
-        return []
+        reason = _iforest_incomplete_history_reason(
+            history,
+            complete_rows=int(matrix.shape[0]),
+            total_rows=total_rows,
+            required=IFOREST_MIN_SAMPLES,
+        )
+        logger.info(reason)
+        return [], reason
 
     current_vec = _current_vector(readings, pid_order, matrix)
     if current_vec is None:
-        return []
+        reason = "IsolationForest skipped: no current readings matched training PIDs"
+        logger.info(reason)
+        return [], reason
 
     try:
         clf = IForest(
@@ -407,31 +456,65 @@ def _isolation_forest_check(
         score = float(clf.decision_function(sample)[0])
     except Exception as exc:  # noqa: BLE001
         logger.warning("isolation forest fit/predict failed: %s", exc)
-        return []
+        return [], f"IsolationForest skipped: fit/predict failed ({exc})"
 
     if label != 1:
-        return []
+        return [], None
 
-    return [
-        {
-            "pid": "multivariate",
-            "name": "multivariate_outlier",
-            "type": "isolation_forest",
-            "method": "isolation_forest",
-            "severity": "high",
-            "anomaly_score": score,
-            "score": score,
-            "contamination": IFOREST_CONTAMINATION,
-            "n_samples": int(matrix.shape[0]),
-            "n_features": int(matrix.shape[1]),
-            "feature_pids": list(pid_order),
-            "timestamp": time.time(),
-            "description": (
-                f"multivariate outlier across {matrix.shape[1]} PIDs "
-                f"(score={score:.3f})"
-            ),
-        }
-    ]
+    return (
+        [
+            {
+                "pid": "multivariate",
+                "name": "multivariate_outlier",
+                "type": "isolation_forest",
+                "method": "isolation_forest",
+                "severity": "high",
+                "anomaly_score": score,
+                "score": score,
+                "contamination": IFOREST_CONTAMINATION,
+                "n_samples": int(matrix.shape[0]),
+                "n_features": int(matrix.shape[1]),
+                "feature_pids": list(pid_order),
+                "trend": "unknown",
+                "timestamp": _detection_timestamp(),
+                "description": (
+                    f"multivariate outlier across {matrix.shape[1]} PIDs "
+                    f"(score={score:.3f})"
+                ),
+            }
+        ],
+        None,
+    )
+
+
+def _iforest_incomplete_history_reason(
+    history: list[dict[str, Any]],
+    *,
+    complete_rows: int,
+    total_rows: int,
+    required: int,
+) -> str:
+    by_ts: dict[float, set[str]] = {}
+    pids_seen: set[str] = set()
+    for reading in history:
+        ts = reading.get("timestamp")
+        key = _reading_key(reading)
+        if ts is None or key is None:
+            continue
+        by_ts.setdefault(float(ts), set()).add(key)
+        pids_seen.add(key)
+
+    missing_by_pid: dict[str, int] = {pid: 0 for pid in pids_seen}
+    for row in by_ts.values():
+        for pid in pids_seen - row:
+            missing_by_pid[pid] += 1
+    pids_with_gaps = sorted(pid for pid, count in missing_by_pid.items() if count > 0)
+    missing_pids = len(pids_with_gaps)
+    return (
+        f"IsolationForest skipped: {complete_rows} complete rows out of "
+        f"{total_rows} total ({required} required). {missing_pids} PIDs have gaps: "
+        f"{pids_with_gaps}"
+    )
 
 
 def _pivot_history_to_matrix(history: list[dict[str, Any]]) -> tuple[Any, list[str]]:

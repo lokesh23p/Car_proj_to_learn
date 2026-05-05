@@ -1,15 +1,21 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { useThree } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import { CameraControls } from "@react-three/drei";
-import { Box3, Vector3 } from "three";
+import { Box3, PerspectiveCamera, Vector3 } from "three";
 
 import { useSceneStore } from "@/store/sceneStore";
+import { useSessionStore } from "@/store/sessionStore";
+import { applyFocusLookAt, computeFocusCameraPosition, focusDirectionFromControls } from "./cameraFocus";
+import {
+  IDLE_AUTO_ROTATE_RADIANS_PER_FRAME,
+  shouldAutoRotateIdleScene,
+} from "./idleAutoRotate";
 
 /** Initial overview camera pose — must match the Canvas `camera` prop. */
 export const INITIAL_CAMERA_POS: readonly [number, number, number] = [5, 3.5, 6];
-export const INITIAL_LOOK_AT: readonly [number, number, number] = [0, 0.5, 0];
+export const INITIAL_LOOK_AT: readonly [number, number, number] = [0, 1, 0];
 
 const _initCam  = new Vector3(...INITIAL_CAMERA_POS);
 const _initLook = new Vector3(...INITIAL_LOOK_AT);
@@ -32,9 +38,16 @@ const DEFAULT_DISTANCE  = _initCam.distanceTo(_initLook);
 export function CameraController() {
   const controlsRef = useRef<CameraControls>(null);
   const gl = useThree((s) => s.gl);
+  const camera = useThree((s) => s.camera);
 
   const focusTarget = useSceneStore((s) => s.focusTarget);
   const cameraResetNonce = useSceneStore((s) => s.cameraResetNonce);
+  const isWorkflowActive = useSessionStore((s) => s.isWorkflowActive);
+
+  useFrame(() => {
+    if (!shouldAutoRotateIdleScene({ isWorkflowActive })) return;
+    controlsRef.current?.rotate(IDLE_AUTO_ROTATE_RADIANS_PER_FRAME, 0, false);
+  });
 
   // ── focus-target watcher ─────────────────────────────────────────
   useEffect(() => {
@@ -48,15 +61,31 @@ export function CameraController() {
       return;
     }
 
-    const center = new Box3().setFromObject(part.meshRef).getCenter(new Vector3());
-    const camPos  = center.clone().addScaledVector(DEFAULT_DIRECTION, DEFAULT_DISTANCE);
+    const box = new Box3().setFromObject(part.meshRef);
+    const focusCenter = box.getCenter(new Vector3());
+    const activeCamera =
+      camera instanceof PerspectiveCamera
+        ? camera
+        : new PerspectiveCamera(50, gl.domElement.clientWidth / gl.domElement.clientHeight);
+    const focusDirection = focusDirectionFromControls({
+      controls,
+      fallbackDirection: DEFAULT_DIRECTION,
+    });
+    const { target, position } = computeFocusCameraPosition({
+      box,
+      camera: activeCamera,
+      direction: focusDirection,
+      zoomLevel: focusTarget.zoomLevel,
+      maxDistance: DEFAULT_DISTANCE,
+    });
 
-    controls.setLookAt(
-      camPos.x, camPos.y, camPos.z,
-      center.x, center.y, center.z,
-      focusTarget.animate ?? true,
-    );
-  }, [focusTarget]);
+    applyFocusLookAt({
+      controls,
+      position,
+      target,
+      animate: focusTarget.animate ?? true,
+    });
+  }, [camera, focusTarget, gl]);
 
   // ── reset watcher ────────────────────────────────────────────────
   useEffect(() => {

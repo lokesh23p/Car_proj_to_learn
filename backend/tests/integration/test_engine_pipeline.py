@@ -94,7 +94,7 @@ def _vehicle_state(session_id: str) -> Any:
     s["make"] = "Toyota"
     s["model"] = "Corolla"
     s["year"] = 2020
-    s["vehicle_profile_id"] = "toyota_corolla_2020"
+    s["vehicle_profile_id"] = "generic_dev_vehicle"
     return s
 
 
@@ -111,6 +111,22 @@ _P0301_DIAG = {
             "affected_part_uids": ["PWR.ENG.IGN.CYLHEAD.SPARKPLUG.CYL1"],
             "severity": "warning",
             "recommended_action": "Replace cylinder 1 spark plug",
+        }
+    ]
+}
+
+_P0171_DIAG = {
+    "diagnoses": [
+        {
+            "cause": "Unmetered intake air causing lean fuel trim",
+            "confidence": 0.87,
+            "evidence": [
+                "P0171 system too lean",
+                "KG CAUSED_BY weight 0.74",
+            ],
+            "affected_part_uids": ["PWR.FUEL.INTK.AIRFILTER"],
+            "severity": "warning",
+            "recommended_action": "Inspect intake tract and air filter",
         }
     ]
 }
@@ -304,6 +320,56 @@ class TestScanPipeline:
         # Commands were drained into the response
         methods = [c["method"] for c in result["commands"]]
         assert "highlight_parts" in methods
+
+    @pytest.mark.asyncio
+    async def test_scan_request_replaces_previous_diagnostics_for_same_session(self) -> None:
+        engine = _build_engine_with_agents(
+            supervisor_llm=_llm("diagnostic"),
+            diagnostic_llm=_llm_seq([
+                json.dumps(_P0301_DIAG),
+                json.dumps(_P0171_DIAG),
+            ]),
+            troubleshoot_llm=_llm_json(_P0301_REPAIR),
+            kg_weights={
+                "P0301": {"PWR.ENG.IGN.CYLHEAD.SPARKPLUG.CYL1": 0.80},
+                "P0171": {"PWR.FUEL.INTK.AIRFILTER": 0.74},
+            },
+        )
+        set_engine(engine)
+        set_vin_reader(lambda: "")
+        set_pid_reader(lambda: [{"pid": "0C", "name": "rpm", "value": 800.0}])
+
+        current_dtcs = [
+            {"code": "P0301", "description": "Cyl 1 Misfire", "severity": "warning"}
+        ]
+        set_dtc_reader(lambda: list(current_dtcs))
+
+        session = bridge_mod.get_session("sess-bridge-rescan")
+        session["diagnostic_state"] = _vehicle_state("sess-bridge-rescan")
+        bus = EventBus()
+
+        first = await handle_scan_request(
+            {"session_id": "sess-bridge-rescan", "scan_type": "quick"}, bus
+        )
+        assert [d["code"] for d in first["dtcs"]] == ["P0301"]
+        assert len(first["ai_response"]["diagnoses"]) == 1
+        assert "spark plug" in first["ai_response"]["diagnoses"][0]["summary"].lower()
+
+        current_dtcs[:] = [
+            {"code": "P0171", "description": "System Too Lean", "severity": "warning"}
+        ]
+        second = await handle_scan_request(
+            {"session_id": "sess-bridge-rescan", "scan_type": "quick"}, bus
+        )
+
+        assert [d["code"] for d in second["dtcs"]] == ["P0171"]
+        assert len(second["ai_response"]["diagnoses"]) == 1
+        assert "lean" in second["ai_response"]["diagnoses"][0]["summary"].lower()
+
+        state = session["diagnostic_state"]
+        assert [d.get("code") for d in state["dtc_codes"]] == ["P0171"]
+        assert len(state["diagnoses"]) == 1
+        assert "lean" in state["diagnoses"][0]["summary"].lower()
 
     @pytest.mark.asyncio
     async def test_user_message_scan_intent_routes_through_scan_node(self) -> None:

@@ -71,7 +71,7 @@ def test_load_manifest_reads_from_disk() -> None:
     manifest = load_manifest()
     assert "vehicles" in manifest
     ids = {v["asset_id"] for v in manifest["vehicles"]}
-    assert "toyota_corolla_2020" in ids
+    assert "generic_dev_vehicle" in ids
     assert "generic_sedan" in ids
 
 
@@ -135,15 +135,15 @@ def test_to_client_payload_excludes_thresholds() -> None:
     assert payload["vin"] == "GNDEV0000A0000001"
 
 
-def test_resolver_priority_prefers_specific_over_fallback() -> None:
-    # Toyota entry has priority 100; generic_dev_vehicle 50; generic_sedan 0.
-    # A Toyota VIN must still win over both lower-priority `.*` entries.
+def test_resolver_priority_prefers_dev_vehicle_over_fallback() -> None:
+    # generic_dev_vehicle has priority 50; generic_sedan has 0.
+    # Any VIN should resolve to generic_dev_vehicle before generic_sedan.
     profile = resolve_vehicle_model("JTDKN3DU5A0000001")
-    assert profile.id == "toyota_corolla_2020"
+    assert profile.id == "generic_dev_vehicle"
 
 
 def test_resolver_handles_short_vin_without_year() -> None:
-    profile = resolve_vehicle_model("JTDB123")
-    # ^JTDB matches → toyota; year is undecodable (string too short)
-    assert profile.id == "toyota_corolla_2020"
+    profile = resolve_vehicle_model("GEN123")
+    # VIN too short to decode year, but fallback profile resolution should still work.
+    assert profile.id == "generic_dev_vehicle"
     assert profile.decoded_year is None

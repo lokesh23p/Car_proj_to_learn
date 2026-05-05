@@ -29,15 +29,18 @@ from backend.core.bridge import (
     get_simulator,
     get_reader_status,
     set_engine,
+    set_repair_replan_agent,
     set_age_client,
     set_vin_reader,
     set_dtc_reader,
     set_pid_reader,
 )
+from backend.core.ace_scheduler import get_ace_scheduler
 from backend.core.event_bus import get_event_bus
 from backend.mcp_servers import build_mcp_tool_registry, list_mcp_servers
 from backend.adapters.llm_router import get_router
 from backend.core.engine import build_diagnostic_engine
+from backend.agents.troubleshoot_agent import TroubleshootAgent
 
 logging.basicConfig(
     level=logging.INFO,
@@ -85,6 +88,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         logger.info("LLM backend startup status: %s", router.readiness_snapshot())
         tools = build_mcp_tool_registry()
         engine = build_diagnostic_engine(llm_router=router, tools=tools)
+        replan_agent = TroubleshootAgent(llm=router, tools=tools)
     except Exception as exc:  # noqa: BLE001 — fail-soft startup
         logger.exception(
             "Engine init failed; bridge will run in stub mode. "
@@ -93,8 +97,10 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
             exc,
         )
         set_engine(None)
+        set_repair_replan_agent(None)
     else:
         set_engine(engine)
+        set_repair_replan_agent(replan_agent)
         logger.info("LangGraph engine installed into bridge")
 
     # ── Apache AGE client injection (fail-soft) ─────────────────────────────
@@ -118,6 +124,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
             await _age_client_instance.open()
             set_age_client(_age_client_instance, BayesianKGUpdater(_age_client_instance))
             logger.info("Apache AGE client connected (%s)", _db_dsn.split("@")[-1])
+            get_ace_scheduler().start(_age_client_instance)
         except Exception as exc:  # noqa: BLE001 — fail-soft: bridge runs without KG writes
             logger.warning(
                 "AGE client init failed; feedback will not update KG. error=%s: %s",
@@ -203,9 +210,11 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     logger.info("AutoDiag backend shutting down")
     # Drop engine reference on shutdown to avoid stale state in reloads/tests.
     set_engine(None)
+    set_repair_replan_agent(None)
     set_vin_reader(None)
     set_dtc_reader(None)
     set_pid_reader(None)
+    await get_ace_scheduler().stop()
     set_age_client(None, None)
     if _age_client_instance is not None:
         await _age_client_instance.close()
@@ -362,4 +371,46 @@ async def debug_bridge_status() -> dict[str, object]:
     return {
         "bridge_file": getattr(bridge_mod, "__file__", "unknown"),
         "readers": get_reader_status(),
+    }
+
+
+@app.post("/debug/run_reflection")
+async def debug_run_reflection() -> dict[str, object]:
+    """Manually trigger ACE reflection. Returns proposal count and IDs."""
+    from fastapi import HTTPException
+
+    scheduler = get_ace_scheduler()
+    if scheduler._age_client is None:
+        raise HTTPException(
+            status_code=503,
+            detail={"status": "error", "error": "AGE client not available"},
+        )
+    status = await scheduler.run_now("manual")
+    return {
+        "trigger": status.last_trigger,
+        "status": status.last_status,
+        "proposals_count": status.last_proposals_count,
+        "proposal_ids": status.last_proposal_ids,
+        "error": status.last_error,
+    }
+
+
+@app.get("/debug/reflection_status")
+async def debug_reflection_status() -> dict[str, object]:
+    """Return last ACE reflection run metadata."""
+    status = get_ace_scheduler().get_status()
+    return {
+        "last_run_at": status.last_run_at,
+        "last_trigger": status.last_trigger,
+        "last_proposals_count": status.last_proposals_count,
+        "last_proposal_ids": status.last_proposal_ids,
+        "last_status": status.last_status,
+        "last_error": status.last_error,
+        "outcome_counter": status.outcome_counter,
+        "last_curation_status": status.last_curation_status,
+        "last_curated_count": status.last_curated_count,
+        "last_curator_approved_count": status.last_curator_approved_count,
+        "last_curator_rejected_count": status.last_curator_rejected_count,
+        "last_curator_gate_failures": status.last_curator_gate_failures,
+        "last_curation_error": status.last_curation_error,
     }

@@ -1,6 +1,7 @@
 """Unit tests for backend.agents.sensor_agent — threshold, z-score, IForest."""
 from __future__ import annotations
 
+from datetime import datetime
 import time
 from pathlib import Path
 from typing import Any
@@ -51,7 +52,12 @@ class TestThresholdMethod:
     async def test_coolant_120_critical(self) -> None:
         agent = _make_agent()
         state = empty_state("s")
-        state["vehicle_profile_id"] = "toyota_corolla_2020"
+        state["vehicle_profile_id"] = "generic_dev_vehicle"
+        state["sensor_history"] = _history_for_pid(
+            "05",
+            "coolant_temp",
+            [98.0, 102.0, 106.0, 110.0, 115.0, 118.0],
+        )
         state["sensor_readings"] = [_reading("05", "coolant_temp", 120.0, "°C")]
 
         result = await agent.execute(state)
@@ -63,14 +69,44 @@ class TestThresholdMethod:
         assert a["value"] == 120.0
         assert a["threshold"] == 115.0
         assert a["band"] == "above_critical_high"
+        assert datetime.fromisoformat(a["timestamp"])
+        assert a["trend"] == "rising"
         assert "coolant" in (a["name"] or "").lower()
         assert result["next_agent"] == "diagnostic"
+
+    @pytest.mark.asyncio
+    async def test_threshold_trend_stable_for_jittering_rpm(self) -> None:
+        agent = _make_agent()
+        state = empty_state("s")
+        state["vehicle_profile_id"] = "generic_dev_vehicle"
+        state["sensor_history"] = _history_for_pid(
+            "0C",
+            "rpm",
+            [750.0, 748.0, 751.0, 749.0, 750.0],
+        )
+        state["sensor_readings"] = [_reading("0C", "rpm", 7100.0, "rpm")]
+
+        result = await agent.execute(state)
+
+        assert result["anomaly_flags"][0]["trend"] == "stable"
+
+    @pytest.mark.asyncio
+    async def test_threshold_trend_unknown_with_two_history_entries(self) -> None:
+        agent = _make_agent()
+        state = empty_state("s")
+        state["vehicle_profile_id"] = "generic_dev_vehicle"
+        state["sensor_history"] = _history_for_pid("05", "coolant_temp", [105.0, 110.0])
+        state["sensor_readings"] = [_reading("05", "coolant_temp", 120.0, "°C")]
+
+        result = await agent.execute(state)
+
+        assert result["anomaly_flags"][0]["trend"] == "unknown"
 
     @pytest.mark.asyncio
     async def test_coolant_warning_high(self) -> None:
         agent = _make_agent()
         state = empty_state("s")
-        state["vehicle_profile_id"] = "toyota_corolla_2020"
+        state["vehicle_profile_id"] = "generic_dev_vehicle"
         state["sensor_readings"] = [_reading("05", "coolant_temp", 110.0, "°C")]
         result = await agent.execute(state)
         assert result["anomaly_flags"][0]["severity"] == "high"
@@ -80,7 +116,7 @@ class TestThresholdMethod:
     async def test_coolant_normal_no_anomaly(self) -> None:
         agent = _make_agent()
         state = empty_state("s")
-        state["vehicle_profile_id"] = "toyota_corolla_2020"
+        state["vehicle_profile_id"] = "generic_dev_vehicle"
         state["sensor_readings"] = [_reading("05", "coolant_temp", 88.0, "°C")]
         result = await agent.execute(state)
         assert result["anomaly_flags"] == []
@@ -90,7 +126,7 @@ class TestThresholdMethod:
     async def test_low_side_critical(self) -> None:
         agent = _make_agent()
         state = empty_state("s")
-        state["vehicle_profile_id"] = "toyota_corolla_2020"
+        state["vehicle_profile_id"] = "generic_dev_vehicle"
         state["sensor_readings"] = [_reading("42", "battery_voltage", 11.0, "V")]
         result = await agent.execute(state)
         a = result["anomaly_flags"][0]
@@ -101,7 +137,7 @@ class TestThresholdMethod:
     async def test_unknown_pid_skipped(self) -> None:
         agent = _make_agent()
         state = empty_state("s")
-        state["vehicle_profile_id"] = "toyota_corolla_2020"
+        state["vehicle_profile_id"] = "generic_dev_vehicle"
         state["sensor_readings"] = [_reading("ZZ", "unknown_thing", 99.0)]
         result = await agent.execute(state)
         assert result["anomaly_flags"] == []
@@ -137,6 +173,8 @@ class TestZScoreMethod:
         assert a["z_score"] == pytest.approx(4.2, abs=1e-6)
         assert a["mean"] == pytest.approx(2000.0, abs=1e-6)
         assert a["std"] == pytest.approx(200.0, abs=1e-6)
+        assert datetime.fromisoformat(a["timestamp"])
+        assert a["trend"] in {"rising", "falling", "stable"}
         assert result["next_agent"] == "diagnostic"
 
     @pytest.mark.asyncio
@@ -210,6 +248,8 @@ class TestIsolationForestMethod:
         assert if_anoms[0]["n_features"] == 2
         assert if_anoms[0]["n_samples"] >= IFOREST_MIN_SAMPLES
         assert "score" in if_anoms[0]
+        assert datetime.fromisoformat(if_anoms[0]["timestamp"])
+        assert if_anoms[0]["trend"] == "unknown"
         assert result["next_agent"] == "diagnostic"
 
     @pytest.mark.asyncio
@@ -222,6 +262,51 @@ class TestIsolationForestMethod:
         result = await agent.execute(state)
         assert all(a["type"] != "isolation_forest" for a in result["anomaly_flags"])
 
+    @pytest.mark.asyncio
+    async def test_iforest_audits_partial_history_gap_reason(self) -> None:
+        history: list[dict[str, Any]] = []
+        for i in range(150):
+            ts = 2_000.0 + i
+            history.append({"pid": "0C", "name": "rpm", "value": 2000.0 + i, "timestamp": ts})
+            if i < 80:
+                history.append({"pid": "05", "name": "coolant_temp", "value": 85.0, "timestamp": ts})
+
+        agent = _make_agent(thresholds_override={})
+        state = empty_state("s")
+        state["sensor_history"] = history
+        state["sensor_readings"] = [
+            _reading("0C", "rpm", 2500.0, "rpm"),
+            _reading("05", "coolant_temp", 90.0, "°C"),
+        ]
+
+        await agent.execute(state)
+
+        reason = state["audit_log"][-1]["outputs"]["iforest_skip_reason"]
+        assert "IsolationForest skipped: 80 complete rows out of 230 total" in reason
+        assert "200 required" in reason
+        assert "PIDs have gaps" in reason
+        assert "05" in reason
+
+    @pytest.mark.asyncio
+    async def test_iforest_audit_reason_is_none_when_complete_history_runs(self) -> None:
+        history: list[dict[str, Any]] = []
+        for i in range(250):
+            ts = 3_000.0 + i
+            history.append({"pid": "0C", "name": "rpm", "value": 2000.0 + i, "timestamp": ts})
+            history.append({"pid": "05", "name": "coolant_temp", "value": 85.0, "timestamp": ts})
+
+        agent = _make_agent(thresholds_override={})
+        state = empty_state("s")
+        state["sensor_history"] = history
+        state["sensor_readings"] = [
+            _reading("0C", "rpm", 2100.0, "rpm"),
+            _reading("05", "coolant_temp", 86.0, "°C"),
+        ]
+
+        await agent.execute(state)
+
+        assert state["audit_log"][-1]["outputs"]["iforest_skip_reason"] is None
+
 
 # ── routing + audit ──────────────────────────────────────────────────
 
@@ -231,7 +316,7 @@ class TestRouting:
     async def test_normal_readings_route_to_end(self) -> None:
         agent = _make_agent()
         state = empty_state("s")
-        state["vehicle_profile_id"] = "toyota_corolla_2020"
+        state["vehicle_profile_id"] = "generic_dev_vehicle"
         state["sensor_readings"] = [
             _reading("05", "coolant_temp", 88.0, "°C"),
             _reading("0C", "rpm", 1500.0, "rpm"),
@@ -244,7 +329,7 @@ class TestRouting:
     async def test_any_anomaly_routes_to_diagnostic(self) -> None:
         agent = _make_agent()
         state = empty_state("s")
-        state["vehicle_profile_id"] = "toyota_corolla_2020"
+        state["vehicle_profile_id"] = "generic_dev_vehicle"
         state["sensor_readings"] = [_reading("05", "coolant_temp", 130.0, "°C")]
         result = await agent.execute(state)
         assert result["next_agent"] == "diagnostic"
@@ -254,7 +339,7 @@ class TestRouting:
     async def test_audit_entry_has_per_method_counts(self) -> None:
         agent = _make_agent()
         state = empty_state("s")
-        state["vehicle_profile_id"] = "toyota_corolla_2020"
+        state["vehicle_profile_id"] = "generic_dev_vehicle"
         state["sensor_readings"] = [_reading("05", "coolant_temp", 130.0, "°C")]
         await agent.execute(state)
         entry = state["audit_log"][-1]
@@ -272,7 +357,7 @@ class TestRouting:
         history = _history_for_pid("0C", "rpm", [2000.0 + i for i in range(50)])
         agent = _make_agent()
         state = empty_state("s")
-        state["vehicle_profile_id"] = "toyota_corolla_2020"
+        state["vehicle_profile_id"] = "generic_dev_vehicle"
         state["sensor_history"] = history
         state["sensor_readings"] = [_reading("05", "coolant_temp", 130.0, "°C")]
         result = await agent.execute(state)
@@ -288,7 +373,7 @@ class TestRouting:
 class TestProfileLoading:
     def test_loads_toyota_thresholds(self) -> None:
         agent = _make_agent()
-        thresholds = agent._load_thresholds("toyota_corolla_2020")
+        thresholds = agent._load_thresholds("generic_dev_vehicle")
         assert "coolant_temp" in thresholds
         assert thresholds["coolant_temp"]["critical_high"] == 115
 

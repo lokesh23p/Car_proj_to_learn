@@ -3,6 +3,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { useSessionStore, type DetectedDTC, type DtcSeverity } from "@/store/sessionStore";
 import { useSceneStore, type HighlightSeverity } from "@/store/sceneStore";
+import { statusTokens, surfaceTokens } from "@/styles/tokens";
+import {
+  dtcSeverityTone,
+  dtcTriageBreakdownLabel,
+  sortDtcsForTriage,
+  type DtcSeverityTone,
+} from "./dtcTriageTable";
 
 // ── Severity helpers ────────────────────────────────────────────────────────
 
@@ -20,13 +27,6 @@ const SEVERITY_CLASSES: Record<DtcSeverity, string> = {
   low: "bg-[#001a1a] text-brand-accent border-brand-accent/40",
 };
 
-const SEVERITY_DOT: Record<DtcSeverity, string> = {
-  critical: "bg-brand-critical",
-  high: "bg-brand-warning",
-  medium: "bg-brand-gold",
-  low: "bg-brand-accent",
-};
-
 // Map DTC severity → 3D highlight severity
 const SEVERITY_TO_HIGHLIGHT: Record<DtcSeverity, HighlightSeverity> = {
   critical: "critical",
@@ -42,7 +42,7 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8765";
-const SHOW_SIMULATOR_MENU = process.env.NODE_ENV !== "production";
+const SHOW_SIMULATOR_MENU = process.env.NODE_ENV === "development";
 
 interface SimulatorPresetSelection {
   code: string;
@@ -102,10 +102,17 @@ function normalizePreset(raw: unknown): SimulatorPreset | null {
 function CountBadge({ count }: { count: number }) {
   if (count === 0) return null;
   return (
-    <span className="ml-1.5 rounded-full bg-brand-critical/20 px-1.5 py-0.5 text-[10px] font-bold text-brand-critical">
+    <span className="rounded-full bg-brand-critical/20 px-1.5 py-0.5 text-[10px] font-bold text-brand-critical">
       {count}
     </span>
   );
+}
+
+function edgeColorFor(tone: DtcSeverityTone): string {
+  if (tone === "critical") return statusTokens.critical;
+  if (tone === "warning") return statusTokens.warning;
+  if (tone === "info") return statusTokens.info;
+  return "#606060";
 }
 
 // ── Single DTC row ──────────────────────────────────────────────────────────
@@ -113,60 +120,61 @@ function CountBadge({ count }: { count: number }) {
 function DtcRow({
   dtc,
   isSelected,
+  isInRepair,
   onSelect,
 }: {
   dtc: DetectedDTC;
   isSelected: boolean;
+  isInRepair: boolean;
   onSelect: () => void;
 }) {
-  const affectedPartUids = Array.isArray(dtc.affectedPartUids) ? dtc.affectedPartUids : [];
+  const isActive = isSelected || isInRepair;
+  const tone = dtcSeverityTone(dtc);
 
   return (
     <button
       onClick={onSelect}
-      className={`w-full rounded-lg border px-3 py-2.5 text-left transition-colors ${
-        isSelected
-          ? "border-brand-accent/50 bg-[#001a1a]"
-          : "border-brand-border bg-brand-surface/60 hover:border-brand-border/60 hover:bg-brand-surface/80"
+      className={`group relative grid w-full grid-cols-[3px_minmax(0,1fr)] items-stretch text-left transition-colors ${
+        isActive ? "bg-[#1A2027] hover:bg-[#222A33]" : "hover:bg-white/[0.035]"
       }`}
     >
-      <div className="flex items-start justify-between gap-2">
-        {/* Code + description */}
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="font-mono text-base font-bold text-brand-text">{dtc.code}</span>
-            <span
-              className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
-                SEVERITY_CLASSES[dtc.severity]
-              }`}
-            >
-              {SEVERITY_LABEL[dtc.severity]}
-            </span>
-          </div>
-          <p className="mt-0.5 truncate text-xs text-brand-muted">{dtc.description}</p>
-        </div>
-
-        {/* Status pill */}
-        <span className="mt-0.5 shrink-0 rounded bg-brand-surface px-1.5 py-0.5 text-[10px] text-brand-muted">
-          {STATUS_LABEL[dtc.status] ?? dtc.status}
+      <span aria-hidden="true" className="block" style={{ backgroundColor: edgeColorFor(tone) }} />
+      <div className="grid min-w-0 grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-2 px-3 py-2.5">
+        <span className="font-mono text-[13px] font-semibold text-brand-text">{dtc.code}</span>
+        <span
+          className={`inline-flex shrink-0 items-center rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
+            SEVERITY_CLASSES[dtc.severity]
+          }`}
+        >
+          {SEVERITY_LABEL[dtc.severity]}
         </span>
+        <span className="min-w-0 truncate text-xs text-brand-muted">{dtc.description}</span>
+        <div className="flex shrink-0 items-center gap-2 text-right">
+          {isInRepair && (
+            <span className="text-[10px] font-medium" style={{ color: statusTokens.ok }}>
+              ● In Repair
+            </span>
+          )}
+          <span className="text-[10px] text-brand-muted">
+            {STATUS_LABEL[dtc.status] ?? dtc.status}
+          </span>
+        </div>
       </div>
-
-      {/* Affected parts count hint */}
-      {affectedPartUids.length > 0 && (
-        <p className="mt-1 text-[10px] text-brand-muted/70">
-          {affectedPartUids.length} part{affectedPartUids.length !== 1 ? "s" : ""} affected
-          {isSelected ? " — highlighted in 3D" : ""}
-        </p>
-      )}
     </button>
   );
+}
+
+function dtcCodeFromEvidence(evidence: string[] | undefined): string | null {
+  return evidence?.[0]?.match(/^([A-Z]\d{4})/)?.[1] ?? null;
 }
 
 // ── DTCPanel ────────────────────────────────────────────────────────────────
 
 export function DTCPanel() {
   const dtcs = useSessionStore((s) => s.dtcs);
+  const diagnoses = useSessionStore((s) => s.diagnoses);
+  const isWorkflowActive = useSessionStore((s) => s.isWorkflowActive);
+  const workflowDiagnosisId = useSessionStore((s) => s.workflowDiagnosisId);
   const [expanded, setExpanded] = useState(true);
   const [selectedCode, setSelectedCode] = useState<string | null>(null);
 
@@ -180,6 +188,14 @@ export function DTCPanel() {
   const highlightParts = useSceneStore((s) => s.highlightParts);
   const clearHighlights = useSceneStore((s) => s.clearHighlights);
   const focusPart = useSceneStore((s) => s.focusPart);
+
+  const triageRows = sortDtcsForTriage(dtcs);
+  const breakdownLabel = dtcTriageBreakdownLabel(dtcs);
+  const inRepairDtcCode = isWorkflowActive
+    ? dtcCodeFromEvidence(
+        diagnoses.find((d) => d.id === (workflowDiagnosisId ?? diagnoses[0]?.id))?.evidence,
+      )
+    : null;
 
   const applyCatalogPayload = useCallback((payload: unknown) => {
     if (!payload || typeof payload !== "object") return;
@@ -251,25 +267,28 @@ export function DTCPanel() {
   };
 
   return (
-    <div className="w-72 rounded-xl border border-brand-border bg-brand-black/90 shadow-2xl backdrop-blur-sm">
+    <div
+      className="w-72 rounded-xl border shadow-2xl backdrop-blur-sm"
+      style={{
+        backgroundColor: surfaceTokens.raised,
+        borderColor: surfaceTokens.elevated,
+      }}
+    >
       {/* Header */}
       <button
         onClick={() => setExpanded((v) => !v)}
         className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 transition-colors hover:bg-brand-surface/40"
       >
         <div className="flex items-center gap-2">
-          {/* Severity dots for quick overview */}
-          {dtcs.length > 0 && (
-            <div className="flex items-center gap-1">
-              {(["critical", "high", "medium", "low"] as DtcSeverity[])
-                .filter((s) => dtcs.some((d) => d.severity === s))
-                .map((s) => (
-                  <span key={s} className={`h-2 w-2 rounded-full ${SEVERITY_DOT[s]}`} />
-                ))}
+          <div className="text-left">
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-semibold text-brand-text">Fault Codes</span>
+              <CountBadge count={dtcs.length} />
             </div>
-          )}
-          <span className="text-sm font-semibold text-brand-text">Fault Codes</span>
-          <CountBadge count={dtcs.length} />
+            {dtcs.length > 0 && (
+              <div className="mt-0.5 text-[10px] font-medium text-brand-muted">{breakdownLabel}</div>
+            )}
+          </div>
         </div>
         <svg
           className={`h-4 w-4 text-brand-muted transition-transform ${expanded ? "rotate-180" : ""}`}
@@ -377,13 +396,13 @@ export function DTCPanel() {
             </div>
           ) : (
             <div className="max-h-[60vh] overflow-y-auto pr-0.5 scrollbar-thin scrollbar-track-transparent scrollbar-thumb-brand-border">
-              <div className="mb-1.5 px-1 text-[10px] uppercase tracking-wide text-brand-muted">Scan Results</div>
-              <div className="flex flex-col gap-1.5">
-                {dtcs.map((dtc) => (
+              <div className="divide-y divide-brand-border overflow-hidden rounded-b-lg border-y border-brand-border">
+                {triageRows.map((dtc) => (
                   <DtcRow
                     key={dtc.code}
                     dtc={dtc}
                     isSelected={selectedCode === dtc.code}
+                    isInRepair={inRepairDtcCode === dtc.code}
                     onSelect={() => handleSelect(dtc)}
                   />
                 ))}

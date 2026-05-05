@@ -113,6 +113,22 @@ class TestRouting:
         assert result["next_agent"] == "sensor"
 
     @pytest.mark.asyncio
+    async def test_rul_intent(self) -> None:
+        agent = SupervisorAgent(llm=_llm_returning("rul"))
+        state = _make_state("show me the remaining useful life for the battery")
+        result = await agent.execute(state)
+        assert result["next_agent"] == "rul"
+
+    @pytest.mark.asyncio
+    async def test_rul_prefilter_bypasses_llm(self) -> None:
+        llm = _llm_returning("knowledge")
+        agent = SupervisorAgent(llm=llm)
+        state = _make_state("battery health and RUL forecast")
+        result = await agent.execute(state)
+        assert result["next_agent"] == "rul"
+        llm.complete.assert_not_awaited()
+
+    @pytest.mark.asyncio
     async def test_preserved_scan_route_bypasses_llm(self) -> None:
         llm = _llm_returning("knowledge")
         agent = SupervisorAgent(llm=llm)
@@ -189,6 +205,7 @@ class TestParseIntent:
             ("scan.", "scan"),
             ("Intent: troubleshoot", "troubleshoot"),
             ("end\n", "end"),
+            ("rul", "rul"),
             ("knowledge — because torque", "knowledge"),
             ("", "knowledge"),
             ("???", "knowledge"),

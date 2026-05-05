@@ -2,8 +2,12 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useSessionStore, type RepairStep, type DiagnosisStatus } from "@/store/sessionStore";
+import { useTelemetryStore } from "@/store/telemetryStore";
 import { useSceneStore } from "@/store/sceneStore";
 import { sendBridge } from "@/hooks/useBridge";
+import { statusTokens, surfaceTokens } from "@/styles/tokens";
+import { shouldBlockWorkflowNext } from "@/components/alerts/criticalAlertMetrics";
+import { computeStepWindow } from "./workflowPanelLayout";
 
 function hasMotion(step: RepairStep): boolean {
   return Array.isArray(step.motion) && step.motion.length > 0;
@@ -28,9 +32,124 @@ export function computeExplodeProgress(
 
 function ToolChip({ label }: { label: string }) {
   return (
-    <span className="inline-block rounded border border-brand-border bg-brand-surface px-1.5 py-0.5 text-[10px] text-brand-muted">
-      {label}
+    <span className="inline-flex max-w-[11rem] items-center gap-1 rounded border border-brand-border bg-brand-surface px-2 py-1 text-[10px] text-brand-muted">
+      <svg className="h-3 w-3 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+        <path strokeLinecap="round" strokeLinejoin="round" d="M11.42 15.17 17.25 21A2.652 2.652 0 0 0 21 17.25l-5.877-5.877M11.42 15.17l-4.655 5.653a2.548 2.548 0 1 1-3.586-3.586l6.837-5.63M15.123 11.373a4.5 4.5 0 0 0 5.255-6.492l-3.275 3.276a3.004 3.004 0 0 1-2.25-2.25l3.276-3.276a4.5 4.5 0 0 0-6.491 5.255" />
+      </svg>
+      <span className="truncate">{label}</span>
     </span>
+  );
+}
+
+function PartChip({ label }: { label: string }) {
+  return (
+    <span className="inline-flex max-w-[13rem] items-center gap-1 rounded border border-brand-accent/60 bg-[#001a1a] px-2 py-1 text-[10px] font-medium text-brand-accent">
+      <svg className="h-3 w-3 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+        <path strokeLinecap="round" strokeLinejoin="round" d="m21 7.5-9-5.25L3 7.5m18 0-9 5.25m9-5.25v9l-9 5.25m0-9L3 7.5m9 5.25v9M3 7.5v9l9 5.25" />
+      </svg>
+      <span className="truncate">{label}</span>
+    </span>
+  );
+}
+
+function StepStateIcon({ state }: { state: "complete" | "active" | "upcoming" }) {
+  if (state === "complete") {
+    return (
+      <span
+        className="relative z-10 flex h-4 w-4 items-center justify-center rounded-full text-black"
+        style={{ backgroundColor: statusTokens.ok }}
+      >
+        <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 6 6 9-13.5" />
+        </svg>
+      </span>
+    );
+  }
+
+  if (state === "active") {
+    return (
+      <span className="relative z-10 h-4 w-4 rounded-full bg-brand-accent shadow-[0_0_14px_rgba(6,182,212,0.7)] animate-pulse" />
+    );
+  }
+
+  return (
+    <span className="relative z-10 h-4 w-4 rounded-full border border-brand-muted/50 bg-brand-black" />
+  );
+}
+
+function StepperItem({
+  step,
+  activeStep,
+  isLastVisible,
+}: {
+  step: RepairStep;
+  activeStep: number;
+  isLastVisible: boolean;
+}) {
+  const isDone = step.index < activeStep;
+  const isCurrent = step.index === activeStep;
+  const isFailed = step.outcome === "fail" || step.blocked === true;
+  const state = isDone ? "complete" : isCurrent ? "active" : "upcoming";
+
+  return (
+    <div
+      className={[
+        "relative grid min-h-9 grid-cols-[1rem_minmax(0,1fr)] gap-2 rounded-md px-2 py-1.5",
+        isCurrent ? "bg-brand-surface shadow-sm ring-1 ring-brand-border/70" : "",
+      ].join(" ")}
+      title={step.outcome_details ?? step.replan_reason ?? step.instruction}
+    >
+      {!isLastVisible && (
+        <span className="absolute left-[15px] top-6 bottom-[-10px] w-px bg-brand-border/70" />
+      )}
+      <div className="pt-0.5">
+        <StepStateIcon state={state} />
+      </div>
+      <div className="min-w-0">
+        <span className="block text-[9px] leading-none text-brand-muted">Step {step.index}</span>
+        <span
+          className={[
+            "block truncate text-[11px] leading-snug",
+            isFailed ? "font-semibold text-brand-warning" : "",
+            !isFailed && isCurrent ? "font-semibold text-brand-text" : "",
+            !isFailed && isDone ? "text-brand-muted/60" : "",
+            !isFailed && !isDone && !isCurrent ? "text-brand-muted" : "",
+          ].join(" ")}
+        >
+          {step.instruction}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function WarningStack({
+  warnings,
+  showAll,
+  onToggle,
+}: {
+  warnings: string[];
+  showAll: boolean;
+  onToggle: () => void;
+}) {
+  if (warnings.length === 0) return null;
+  const visible = showAll ? warnings : warnings.slice(0, 1);
+
+  return (
+    <div className="space-y-1.5">
+      {visible.map((warning, index) => (
+        <WarningCallout key={`${index}-${warning}`} text={warning} />
+      ))}
+      {warnings.length > 1 && (
+        <button
+          type="button"
+          onClick={onToggle}
+          className="text-[10px] font-medium text-brand-warning transition-colors hover:text-brand-warning/80"
+        >
+          {showAll ? "Hide warnings" : `Show all warnings (${warnings.length})`}
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -73,7 +192,13 @@ function FeedbackModal({
 
   return (
     <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
-      <div className="w-80 rounded-xl border border-brand-border bg-brand-surface p-5 shadow-2xl">
+      <div
+        className="w-80 rounded-xl border p-5 shadow-2xl"
+        style={{
+          backgroundColor: surfaceTokens.overlay,
+          borderColor: surfaceTokens.floating,
+        }}
+      >
         <h3 className="mb-3 text-sm font-semibold text-brand-text">{title}</h3>
         <textarea
           autoFocus
@@ -175,7 +300,7 @@ function CompletionToast({
   }, [onDismiss, feedbackSent]);
 
   return (
-    <div className="pointer-events-auto fixed bottom-4 left-1/2 z-50 -translate-x-1/2">
+    <div className="pointer-events-auto mx-auto w-full max-w-xl p-3">
       <div className="flex flex-col rounded-xl border border-brand-lime/50 bg-brand-black/95 px-5 py-3 shadow-2xl backdrop-blur-sm">
         <div className="flex items-center gap-3">
           <svg className="h-5 w-5 text-brand-lime" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -226,16 +351,26 @@ export function WorkflowPanel() {
   const focusPart        = useSceneStore((s) => s.focusPart);
   const clearHighlights  = useSceneStore((s) => s.clearHighlights);
   const resetExplode     = useSceneStore((s) => s.resetExplode);
+  const resetCamera      = useSceneStore((s) => s.resetCamera);
   const animSettled      = useSceneStore((s) => s.animationSettled);
+  const criticalAlerts   = useTelemetryStore((s) => s.criticalAlerts);
 
   const [skipModalOpen,    setSkipModalOpen]    = useState(false);
   const [problemModalOpen, setProblemModalOpen] = useState(false);
   const [showCompletion,   setShowCompletion]   = useState(false);
+  const [showFullInstruction, setShowFullInstruction] = useState(false);
+  const [showAllWarnings, setShowAllWarnings] = useState(false);
 
   // Current step data (null between steps or when inactive)
   const currentStep: RepairStep | undefined = steps.find((s) => s.index === activeStep);
   const isLastStep = activeStep === steps.length;
   const explodeProgress = computeExplodeProgress(steps, activeStep);
+  const blockedByCriticalAlert = shouldBlockWorkflowNext(isActive, criticalAlerts);
+
+  useEffect(() => {
+    setShowFullInstruction(false);
+    setShowAllWarnings(false);
+  }, [activeStep]);
 
   // ── 3D orchestration when step changes ──────────────────────
   useEffect(() => {
@@ -263,7 +398,8 @@ export function WorkflowPanel() {
   const cleanupScene = useCallback(() => {
     resetExplode();
     clearHighlights();
-  }, [resetExplode, clearHighlights]);
+    resetCamera();
+  }, [resetExplode, clearHighlights, resetCamera]);
 
   const handleComplete = useCallback(() => {
     cleanupScene();
@@ -291,6 +427,7 @@ export function WorkflowPanel() {
   // ── step controls ────────────────────────────────────────────
 
   const handleNext = useCallback(() => {
+    if (blockedByCriticalAlert) return;
     if (!currentStep) return;
     updateOutcome(currentStep.index, "pass");
     sendBridge("step_outcome", {
@@ -306,6 +443,7 @@ export function WorkflowPanel() {
     }
   }, [
     currentStep,
+    blockedByCriticalAlert,
     isLastStep,
     sessionId,
     updateOutcome,
@@ -377,10 +515,22 @@ export function WorkflowPanel() {
     );
   }
 
-  const progressPct = steps.length > 0 ? ((activeStep - 1) / steps.length) * 100 : 0;
   const remainingMin = steps
     .filter((s) => s.index >= activeStep)
     .reduce((acc, s) => acc + (s.estimated_minutes ?? 0), 0);
+  const stepWindow = computeStepWindow(steps.length, activeStep);
+  const visibleSteps = steps.filter((s) => s.index >= stepWindow.start && s.index <= stepWindow.end);
+  const currentWarnings = currentStep
+    ? [
+        currentStep.replanned_from_step != null
+          ? `Replanned after step ${currentStep.replanned_from_step}: ${currentStep.replan_reason?.replaceAll("_", " ") ?? "technician problem"}`
+          : null,
+        currentStep.blocked
+          ? `Blocked: ${currentStep.outcome_details ?? currentStep.replan_reason ?? "technician reported a problem"}`
+          : null,
+        currentStep.warning,
+      ].filter((warning): warning is string => Boolean(warning))
+    : [];
 
   return (
     <>
@@ -403,20 +553,29 @@ export function WorkflowPanel() {
       )}
 
       {/* Panel */}
-      <div className="pointer-events-auto flex max-h-72 w-full flex-col overflow-hidden rounded-t-xl border-t border-brand-border bg-brand-black/95 shadow-2xl backdrop-blur-md">
+      <div
+        className="pointer-events-auto flex h-full w-full flex-col overflow-hidden rounded-t-xl border-t shadow-2xl backdrop-blur-md"
+        style={{
+          backgroundColor: surfaceTokens.raised,
+          borderColor: surfaceTokens.elevated,
+        }}
+      >
 
         {/* ── header ── */}
-        <div className="flex items-center justify-between border-b border-brand-border px-4 py-2">
-          <div className="flex items-center gap-2 min-w-0">
+        <div
+          className="flex shrink-0 items-center justify-between gap-3 border-b px-4 py-2"
+          style={{ borderColor: surfaceTokens.elevated }}
+        >
+          <div className="flex min-w-0 items-center gap-2">
             <svg className="h-4 w-4 shrink-0 text-brand-accent" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M11.42 15.17L17.25 21A2.652 2.652 0 0021 17.25l-5.877-5.877M11.42 15.17l2.496-3.03c.317-.384.74-.626 1.208-.766M11.42 15.17l-4.655 5.653a2.548 2.548 0 11-3.586-3.586l6.837-5.63m5.108-.233c.55-.164 1.163-.188 1.743-.14a4.5 4.5 0 004.486-6.336l-3.276 3.277a3.004 3.004 0 01-2.25-2.25l3.276-3.276a4.5 4.5 0 00-6.336 4.486c.091 1.076-.071 2.264-.904 2.95l-.102.085m-1.745 1.437L5.909 7.5H4.5L2.25 3.75l1.5-1.5L7.5 4.5v1.409l4.26 4.26m-1.745 1.437l1.745-1.437m6.615 8.206L15.75 15.75M4.867 19.125h.008v.008h-.008v-.008z" />
             </svg>
-            <div className="flex min-w-0 flex-col">
-              <span className="truncate text-xs font-semibold text-brand-text">
+            <div className="flex min-w-0 items-baseline gap-2">
+              <span className="shrink-0 text-xs font-semibold text-brand-text">
                 Repair Workflow — Step {activeStep} / {steps.length}
               </span>
               {currentDiagnosis && (
-                <span className="flex items-center gap-1 truncate text-[10px] text-brand-muted">
+                <span className="flex min-w-0 items-center gap-1 truncate text-[10px] text-brand-muted">
                   {primaryDtcCode && (
                     <span className="font-mono text-brand-accent">{primaryDtcCode}</span>
                   )}
@@ -425,11 +584,11 @@ export function WorkflowPanel() {
               )}
             </div>
           </div>
-          <div className="flex items-center gap-3">
-            <span className="text-[10px] text-brand-muted">{remainingMin} min left</span>
+          <div className="flex shrink-0 items-center gap-3">
+            <span className="text-[10px] text-brand-muted">{remainingMin} min remaining</span>
             <button
               onClick={handleDismiss}
-              className="text-brand-muted transition-colors hover:text-brand-text"
+              className="flex h-7 w-7 items-center justify-center rounded-md text-brand-muted transition-colors hover:bg-brand-surface hover:text-brand-text"
               title="Dismiss workflow"
             >
               <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
@@ -439,107 +598,135 @@ export function WorkflowPanel() {
           </div>
         </div>
 
-        {/* ── progress bar ── */}
-        <div className="h-1 bg-brand-border">
-          <div
-            className="h-full bg-brand-accent transition-all duration-500"
-            style={{ width: `${progressPct}%` }}
-          />
-        </div>
-
         {/* ── body: step list + current step card ── */}
         <div className="flex min-h-0 flex-1 overflow-hidden">
 
-          {/* Step list (left column) */}
-          <div className="flex w-36 shrink-0 flex-col overflow-y-auto border-r border-brand-border py-1">
-            {steps.map((step) => {
-              const isDone    = step.index < activeStep;
-              const isCurrent = step.index === activeStep;
-              const isFuture  = step.index > activeStep;
-              return (
-                <div
+          {/* Stepper (left column) */}
+          <div
+            className="flex w-[clamp(160px,15%,200px)] shrink-0 flex-col overflow-hidden border-r px-2 py-2"
+            style={{
+              backgroundColor: surfaceTokens.base,
+              borderColor: surfaceTokens.elevated,
+            }}
+          >
+            {stepWindow.hiddenAbove > 0 && (
+              <p className="px-2 pb-1 text-[10px] text-brand-muted/70">{stepWindow.hiddenAbove} more above</p>
+            )}
+            <div className="min-h-0 flex-1 space-y-1">
+              {visibleSteps.map((step, index) => (
+                <StepperItem
                   key={step.index}
-                  className={[
-                    "flex cursor-default items-start gap-1.5 px-3 py-1.5 text-[10px] leading-snug",
-                    isCurrent ? "bg-[#001a1a] font-semibold text-brand-accent" : "",
-                    isDone    ? "text-brand-muted" : "",
-                    isFuture  ? "text-brand-muted/60" : "",
-                  ].join(" ")}
-                >
-                  <span className="mt-px shrink-0 text-[9px]">
-                    {isDone    ? "✓" : isCurrent ? "▶" : String(step.index)}
-                  </span>
-                  <span className="line-clamp-2">{step.instruction}</span>
-                </div>
-              );
-            })}
+                  step={step}
+                  activeStep={activeStep}
+                  isLastVisible={index === visibleSteps.length - 1}
+                />
+              ))}
+            </div>
+            {stepWindow.hiddenBelow > 0 && (
+              <p className="mt-auto px-2 pt-1 text-[10px] text-brand-muted/70">{stepWindow.hiddenBelow} more below</p>
+            )}
           </div>
 
           {/* Current step detail (right column) */}
           {currentStep ? (
-            <div className="flex flex-1 flex-col overflow-y-auto p-3 gap-2">
+            <div
+              className="flex min-w-0 flex-1 flex-col overflow-hidden"
+              style={{ backgroundColor: surfaceTokens.raised }}
+            >
+              <div className="min-h-0 flex-1 space-y-2 overflow-hidden px-4 py-3">
+                {/* Instruction */}
+                <div>
+                  <p
+                    className={[
+                      "text-[15px] font-medium leading-snug text-brand-text",
+                      showFullInstruction ? "" : "line-clamp-3",
+                    ].join(" ")}
+                  >
+                    {currentStep.instruction}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setShowFullInstruction((value) => !value)}
+                    className="mt-1 text-[10px] font-medium text-brand-accent transition-colors hover:text-brand-accent/80"
+                  >
+                    {showFullInstruction ? "Show less" : "Show more"}
+                  </button>
+                </div>
 
-              {/* Instruction */}
-              <p className="text-sm font-medium leading-snug text-brand-text">
-                {currentStep.instruction}
-              </p>
+                {/* Alerts */}
+                <WarningStack
+                  warnings={currentWarnings}
+                  showAll={showAllWarnings}
+                  onToggle={() => setShowAllWarnings((value) => !value)}
+                />
 
-              {/* Torque + warning row */}
-              <div className="flex flex-wrap gap-2">
-                {currentStep.torque_nm != null && (
-                  <TorqueSpec nm={currentStep.torque_nm} />
-                )}
-                {currentStep.warning && (
-                  <WarningCallout text={currentStep.warning} />
-                )}
-              </div>
+                {/* Tools + parts */}
+                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                  {currentStep.tools.map((t) => (
+                    <ToolChip key={t} label={t} />
+                  ))}
+                  {currentStep.part_uids.map((partUid) => (
+                    <PartChip key={partUid} label={partUid} />
+                  ))}
+                </div>
 
-              {/* Tools + time */}
-              <div className="flex flex-wrap items-center gap-1.5">
-                {currentStep.tools.map((t) => (
-                  <ToolChip key={t} label={t} />
-                ))}
-                {currentStep.part_uids.length > 0 && (
-                  <span className="rounded border border-brand-accent/60 bg-[#001a1a] px-2 py-0.5 text-[10px] font-medium text-brand-accent">
-                    Part: {currentStep.part_uids[0]}
-                  </span>
-                )}
-                {currentStep.estimated_minutes > 0 && (
-                  <span className="ml-auto text-[10px] text-brand-muted">
-                    ~{currentStep.estimated_minutes} min
-                  </span>
-                )}
+                <div className="flex items-center gap-2">
+                  {currentStep.torque_nm != null && (
+                    <TorqueSpec nm={currentStep.torque_nm} />
+                  )}
+                  {currentStep.estimated_minutes > 0 && (
+                    <span className="ml-auto text-right text-[10px] text-brand-muted">
+                      ~{currentStep.estimated_minutes} min
+                    </span>
+                  )}
+                </div>
               </div>
 
               {/* Controls */}
-              <div className="mt-auto flex items-center gap-2 pt-1">
-                <button
-                  onClick={handleBack}
-                  disabled={activeStep <= 1}
-                  className="rounded-lg border border-brand-border px-2.5 py-1.5 text-xs text-brand-muted transition-colors hover:border-brand-border/60 hover:text-brand-text disabled:cursor-not-allowed disabled:opacity-30"
-                >
-                  ← Back
-                </button>
-                <button
-                  onClick={() => setSkipModalOpen(true)}
-                  className="rounded-lg border border-brand-border px-2.5 py-1.5 text-xs text-brand-muted transition-colors hover:border-brand-border/60 hover:text-brand-text"
-                >
-                  Skip
-                </button>
-                <button
-                  onClick={() => setProblemModalOpen(true)}
-                  className="rounded-lg border border-brand-warning/50 px-2.5 py-1.5 text-xs text-brand-warning transition-colors hover:border-brand-warning/80"
-                >
-                  Problem
-                </button>
-                <button
-                  onClick={handleNext}
-                  disabled={!animSettled}
-                  className="ml-auto flex items-center gap-1.5 rounded-lg bg-brand-accent px-3 py-1.5 text-xs font-semibold text-black transition-colors hover:bg-brand-accent/90 disabled:cursor-wait disabled:opacity-50"
-                  title={animSettled ? undefined : "Waiting for 3D animation…"}
-                >
-                  {isLastStep ? "Complete ✓" : "Next Step →"}
-                </button>
+              <div
+                className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 border-t px-4 py-2"
+                style={{ borderColor: surfaceTokens.elevated }}
+              >
+                <div className="flex justify-start">
+                  <button
+                    onClick={handleBack}
+                    disabled={activeStep <= 1}
+                    className="rounded-md px-2.5 py-1.5 text-xs text-brand-muted transition-colors hover:bg-brand-surface hover:text-brand-text disabled:cursor-not-allowed disabled:opacity-30"
+                  >
+                    ← Back
+                  </button>
+                </div>
+                <div className="flex items-center justify-center gap-2">
+                  <button
+                    onClick={() => setSkipModalOpen(true)}
+                    className="rounded-md px-2.5 py-1.5 text-xs text-brand-muted transition-colors hover:bg-brand-surface hover:text-brand-text"
+                  >
+                    Skip
+                  </button>
+                  <span className="h-4 w-px bg-brand-border" />
+                  <button
+                    onClick={() => setProblemModalOpen(true)}
+                    className="rounded-lg border border-brand-warning/50 px-2.5 py-1.5 text-xs text-brand-warning transition-colors hover:border-brand-warning/80 hover:bg-[#1a0800]"
+                  >
+                    Problem
+                  </button>
+                </div>
+                <div className="flex justify-end">
+                  <button
+                    onClick={handleNext}
+                    disabled={!animSettled || blockedByCriticalAlert}
+                    className="flex items-center gap-1.5 rounded-lg bg-brand-accent px-4 py-1.5 text-xs font-semibold text-black shadow-sm transition-colors hover:bg-brand-accent/90 disabled:opacity-50 disabled:cursor-not-allowed"
+                    title={
+                      blockedByCriticalAlert
+                        ? "Resolve critical sensor alert before continuing"
+                        : animSettled
+                          ? undefined
+                          : "Waiting for 3D animation…"
+                    }
+                  >
+                    {isLastStep ? "Complete ✓" : "Next Step →"}
+                  </button>
+                </div>
               </div>
             </div>
           ) : (

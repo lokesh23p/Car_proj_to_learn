@@ -29,6 +29,7 @@ entry is appended to ``state['audit_log']``.
 """
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 import json
 import logging
 import os
@@ -47,6 +48,15 @@ GATE_AUTO = 0.85
 GATE_HUMAN = 0.65
 CO_OCCURRENCE_BOOST = 0.10
 MAX_CONFIDENCE = 0.95
+ANOMALY_RECENCY_SECONDS = 120
+
+SAFETY_ACTION_MAP: dict[str, str] = {
+    "coolant_temp": "Turn off engine immediately to prevent overheating damage",
+    "rpm": "Do not rev engine — investigate immediately",
+    "fuel_pressure": "Risk of fuel leak — ensure no ignition sources nearby",
+    "battery_voltage": "Check for electrical short before proceeding",
+}
+_SAFETY_ACTION_DEFAULT = "Exercise caution — abnormal reading detected"
 
 
 def _rag_disabled() -> bool:
@@ -74,6 +84,9 @@ the most likely root causes.
 
 ## Historical anomalies
 {anomaly_block}
+
+If an anomaly trend is 'rising' and severity is 'critical', this indicates an
+actively worsening condition. Consider recommending immediate action.
 
 ## Service manual context
 {manual_context_block}
@@ -194,6 +207,11 @@ class DiagnosticAgent(AgentInterface):
 
         diagnoses = self._apply_co_occurrence_boost(diagnoses, dtc_codes, resolved)
         diagnoses = self._stamp_ids(diagnoses)
+
+        # ── attach safety context from critical anomalies ────────────
+        safety_ctx = _build_safety_context(state.get("anomaly_flags") or [])
+        for d in diagnoses:
+            d["safety_context"] = safety_ctx
 
         # ── store + emit 3D commands + gate ─────────────────────────
         state["diagnoses"] = list(state.get("diagnoses") or []) + diagnoses
@@ -443,7 +461,9 @@ class DiagnosticAgent(AgentInterface):
             dtc_block=_format_dtc_block(state.get("dtc_codes") or [], resolved),
             sensor_block=_format_sensor_block(state.get("sensor_readings") or []),
             kg_block=_format_kg_block(kg_evidence),
-            anomaly_block=_format_anomaly_block(state.get("anomaly_flags") or []),
+            anomaly_block=_format_anomaly_block(
+                _filter_recent_anomalies(state.get("anomaly_flags") or [])
+            ),
             manual_context_block=_format_manual_context_block(manual_context or []),
             selected_part_block=_format_selected_part(state.get("selected_part_uid")),
         )
@@ -776,6 +796,36 @@ class DiagnosticAgent(AgentInterface):
         return state
 
 
+# ── pure helpers ─────────────────────────────────────────────────────
+
+
+def _build_safety_context(anomaly_flags: list[dict[str, Any]]) -> list[str]:
+    """Build human-readable safety warnings from critical-severity anomalies.
+
+    Called by the diagnostic agent after diagnosis generation so the
+    troubleshoot agent can prepend a Step 0 safety check before any
+    mechanical work begins.
+    """
+    result: list[str] = []
+    for a in anomaly_flags:
+        if (a.get("severity") or "").lower() != "critical":
+            continue
+        pid = str(a.get("pid") or a.get("name") or "?")
+        pid_key = str(a.get("name") or a.get("pid") or "").lower()
+        value = a.get("value")
+        threshold = a.get("threshold")
+        trend = str(a.get("trend") or "").lower()
+        action = SAFETY_ACTION_MAP.get(pid_key, _SAFETY_ACTION_DEFAULT)
+        if trend == "rising":
+            msg = f"CRITICAL: {pid} is at {value} and RISING. {action}"
+        elif threshold is not None:
+            msg = f"WARNING: {pid} is at {value} (critical threshold: {threshold}). {action}"
+        else:
+            msg = f"WARNING: {pid} is at {value}. {action}"
+        result.append(msg)
+    return result
+
+
 # ── pure formatting helpers ──────────────────────────────────────────
 
 
@@ -833,13 +883,122 @@ def _format_kg_block(kg_evidence: dict[str, list[tuple[str, float]]]) -> str:
     return "\n".join(lines) if lines else "(no graph evidence)"
 
 
-def _format_anomaly_block(anomalies: list[dict[str, Any]]) -> str:
+def _filter_recent_anomalies(
+    anomalies: list[dict[str, Any]],
+    *,
+    now: datetime | None = None,
+    max_age_seconds: int = ANOMALY_RECENCY_SECONDS,
+) -> list[dict[str, Any]]:
+    """Keep recent anomalies for LLM context without mutating session history."""
+    if not anomalies:
+        return []
+    now = now or datetime.now(UTC).replace(tzinfo=None)
+    cutoff = now - timedelta(seconds=max_age_seconds)
+    kept: list[dict[str, Any]] = []
+    filtered = 0
+    for anomaly in anomalies:
+        detected_at = _parse_anomaly_timestamp(anomaly.get("timestamp"))
+        if detected_at is None or detected_at >= cutoff:
+            kept.append(anomaly)
+        else:
+            filtered += 1
+    logger.info(
+        "Filtered %d stale anomalies (older than %ds), kept %d recent",
+        filtered,
+        max_age_seconds,
+        len(kept),
+    )
+    return kept
+
+
+def _parse_anomaly_timestamp(raw: Any) -> datetime | None:
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    text = raw.strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is not None:
+        return parsed.astimezone(UTC).replace(tzinfo=None)
+    return parsed
+
+
+def _format_anomaly_block(
+    anomalies: list[dict[str, Any]],
+    *,
+    now: datetime | None = None,
+) -> str:
     if not anomalies:
         return "(none)"
-    return "\n".join(
-        f"- {a.get('sensor')} ({a.get('method')}) score={a.get('score')} value={a.get('value')}"
-        for a in anomalies[:10]
-    )
+    now = now or datetime.now(UTC).replace(tzinfo=None)
+    lines: list[str] = []
+    for a in anomalies[:10]:
+        pid_name = a.get("pid") or a.get("name") or "?"
+        # Prefer 'type' over 'method': z-score uses type="z_score" but method="zscore".
+        atype = a.get("type") or a.get("method") or "?"
+        severity = a.get("severity") or "?"
+
+        if atype == "threshold":
+            value = a.get("value")
+            threshold = a.get("threshold")
+            line = f"- {pid_name} ({atype}) severity={severity}"
+            if value is not None:
+                line += f" value={value:.2f}"
+            if threshold is not None:
+                line += f" threshold={threshold:.2f}"
+        elif atype == "z_score":
+            z = a.get("z_score")
+            mean = a.get("mean")
+            std = a.get("std")
+            line = f"- {pid_name} ({atype}) severity={severity}"
+            if z is not None:
+                line += f" z={z:.2f}"
+            if mean is not None:
+                line += f" mean={mean:.2f}"
+            if std is not None:
+                line += f" std={std:.2f}"
+        elif atype == "isolation_forest":
+            score = a.get("anomaly_score")
+            if score is None:
+                score = a.get("score")
+            line = f"- {pid_name} ({atype}) severity={severity}"
+            if score is not None:
+                line += f" anomaly_score={score:.2f}"
+        else:
+            value = a.get("value")
+            score = a.get("score")
+            line = f"- {pid_name} ({atype}) severity={severity}"
+            if value is not None:
+                line += f" value={value}"
+            if score is not None:
+                line += f" score={score}"
+
+        trend = a.get("trend")
+        if isinstance(trend, str) and trend:
+            line += f" trend={trend.upper()}"
+
+        age = _format_anomaly_age(a.get("timestamp"), now)
+        if age:
+            line += f" [{age} ago]"
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def _format_anomaly_age(raw: Any, now: datetime) -> str | None:
+    detected_at = _parse_anomaly_timestamp(raw)
+    if detected_at is None:
+        return None
+    seconds = max(0, int((now - detected_at).total_seconds()))
+    if seconds < 60:
+        return f"{seconds}s"
+    minutes = seconds // 60
+    if minutes < 60:
+        return f"{minutes}m"
+    hours = minutes // 60
+    return f"{hours}h"
 
 
 def _format_selected_part(part_uid: str | None) -> str:

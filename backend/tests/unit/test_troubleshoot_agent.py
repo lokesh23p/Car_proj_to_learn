@@ -15,8 +15,11 @@ from backend.agents.tools.repair_planner import (
     _default_assets_root,
 )
 from backend.agents.troubleshoot_agent import (
+    RUNTIME_TROUBLESHOOT_PROMPT,
     TROUBLESHOOT_PROMPT,
     TroubleshootAgent,
+    classify_repair_problem,
+    _format_telemetry_context,
 )
 from backend.core.state import empty_state
 
@@ -53,7 +56,7 @@ def _state_with_diagnosis(
     s["make"] = "Toyota"
     s["model"] = "Corolla"
     s["year"] = 2020
-    s["vehicle_profile_id"] = "toyota_corolla_2020"
+    s["vehicle_profile_id"] = "generic_dev_vehicle"
     s["diagnoses"] = [
         {
             "id": "diag-deadbeef",
@@ -78,7 +81,7 @@ def _state_with_diagnosis(
 class TestRepairPlanner:
     def test_exact_sequence_match_for_coil(self, planner: RepairPlanner) -> None:
         result = planner.plan(
-            "PWR.ENG.IGN.CYLHEAD.COIL.CYL1", "toyota_corolla_2020"
+            "PWR.ENG.IGN.CYLHEAD.COIL.CYL1", "generic_dev_vehicle"
         )
         assert result["ok"] is True
         assert result["match_type"] == "exact"
@@ -90,7 +93,7 @@ class TestRepairPlanner:
     ) -> None:
         # dtc_mesh_map uses ...CYLHEAD.SPARKPLUG.CYL1; sequence uses ...IGN.SPARKPLUG.CYL1
         result = planner.plan(
-            "PWR.ENG.IGN.CYLHEAD.SPARKPLUG.CYL1", "toyota_corolla_2020"
+            "PWR.ENG.IGN.CYLHEAD.SPARKPLUG.CYL1", "generic_dev_vehicle"
         )
         assert result["ok"] is True
         assert result["sequence_key"] == "spark_plug_cyl1"
@@ -100,7 +103,7 @@ class TestRepairPlanner:
         assert "PWR.ENG.COVER.MAIN.TOP" in result["steps"][0]["part_uids"]
 
     def test_no_sequence_for_unknown_part(self, planner: RepairPlanner) -> None:
-        result = planner.plan("PWR.ENG.ZZZ.UNKNOWN", "toyota_corolla_2020")
+        result = planner.plan("PWR.ENG.ZZZ.UNKNOWN", "generic_dev_vehicle")
         assert result["ok"] is False
         assert "no matching sequence" in result["reason"]
 
@@ -115,7 +118,7 @@ class TestRepairPlanner:
         out = await planner.run(
             {
                 "part_uid": "PWR.ENG.IGN.CYLHEAD.COIL.CYL1",
-                "vehicle_profile_id": "toyota_corolla_2020",
+                "vehicle_profile_id": "generic_dev_vehicle",
             }
         )
         assert out["ok"] is True
@@ -236,8 +239,63 @@ class TestTroubleshootAgentHappyPath:
 
         cmds = result["pending_commands"]
         explode_cmds = [c for c in cmds if c["method"] == "explode_to_part"]
-        assert len(explode_cmds) == 1
-        assert explode_cmds[0]["params"]["up_to_step"] == 1
+        assert len(explode_cmds) == 0
+
+    def test_queue_step_commands_skips_explode_for_non_explode_action(self) -> None:
+        state = empty_state("sess-step-cmds-1")
+        step = {
+            "index": 1,
+            "instruction": "Inspect harness",
+            "part_uids": ["PWR.ENG.IGN.HARNESS.CYL1"],
+            "3d_action": "focus",
+            "motion": [
+                {
+                    "part_uid": "PWR.ENG.IGN.HARNESS.CYL1",
+                    "removal_axis": [0.0, 1.0, 0.0],
+                    "explosion_distance": 0.05,
+                }
+            ],
+        }
+        TroubleshootAgent.queue_step_commands(state, step)
+        methods = [c["method"] for c in state["pending_commands"]]
+        assert "explode_to_part" not in methods
+        assert "highlight_parts" in methods
+        assert "focus_part" in methods
+
+    def test_queue_step_commands_emits_explode_only_with_motion(self) -> None:
+        state = empty_state("sess-step-cmds-2")
+        step = {
+            "index": 2,
+            "instruction": "Remove coil",
+            "part_uids": ["PWR.ENG.IGN.CYLHEAD.COIL.CYL1"],
+            "3d_action": "explode",
+            "motion": [
+                {
+                    "part_uid": "PWR.ENG.IGN.CYLHEAD.COIL.CYL1",
+                    "removal_axis": [0.0, 1.0, 0.0],
+                    "explosion_distance": 0.18,
+                }
+            ],
+        }
+        TroubleshootAgent.queue_step_commands(state, step)
+        explode = [c for c in state["pending_commands"] if c["method"] == "explode_to_part"]
+        assert len(explode) == 1
+        assert explode[0]["params"]["up_to_step"] == 2
+
+    def test_queue_step_commands_explode_without_motion_is_blocked(self) -> None:
+        state = empty_state("sess-step-cmds-3")
+        step = {
+            "index": 1,
+            "instruction": "Remove cover",
+            "part_uids": ["PWR.ENG.COVER.MAIN.TOP"],
+            "3d_action": "explode",
+            "motion": [],
+        }
+        TroubleshootAgent.queue_step_commands(state, step)
+        methods = [c["method"] for c in state["pending_commands"]]
+        assert "explode_to_part" not in methods
+        assert "highlight_parts" in methods
+        assert "focus_part" in methods
 
 
 # ── Fallback: no sequence → generic LLM/manual plan ─────────────────
@@ -282,7 +340,7 @@ class TestTroubleshootFallback:
         state["make"] = "Toyota"
         state["model"] = "Corolla"
         state["year"] = 2020
-        state["vehicle_profile_id"] = "toyota_corolla_2020"
+        state["vehicle_profile_id"] = "generic_dev_vehicle"
         state["diagnoses"] = [
             {
                 "id": "diag-o2",
@@ -363,6 +421,63 @@ class TestTroubleshootFallback:
         assert "engine cover" in steps[0]["instruction"].lower()
         entry = result["audit_log"][-1]
         assert entry["outputs"]["llm_error"] is not None
+
+    @pytest.mark.asyncio
+    async def test_llm_failure_appends_telemetry_verification_step(
+        self, planner: RepairPlanner, retriever: RagRetriever
+    ) -> None:
+        llm = AsyncMock()
+        llm.complete = AsyncMock(side_effect=RuntimeError("network down"))
+        agent = TroubleshootAgent(
+            llm=llm,
+            tools={"repair_planner": planner, "rag_retriever": retriever},
+        )
+        state = _state_with_diagnosis()
+        state["dtc_codes"] = [{"code": "P0301", "description": "Cylinder 1 misfire"}]
+        state["sensor_readings"] = [
+            {"pid": "05", "name": "coolant_temp", "value": 118.0, "unit": "C"}
+        ]
+        state["anomaly_flags"] = [
+            {
+                "pid": "05",
+                "name": "coolant_temp",
+                "type": "threshold",
+                "severity": "critical",
+                "value": 118.0,
+                "threshold": 115.0,
+                "trend": "rising",
+            }
+        ]
+
+        result = await agent.execute(state)
+
+        verify_step = result["repair_steps"][-1]
+        assert "Verify live telemetry" in verify_step["instruction"]
+        assert "coolant_temp" in verify_step["instruction"]
+        assert "P0301" in verify_step["instruction"]
+        assert verify_step["tools"] == ["scan tool"]
+
+    @pytest.mark.asyncio
+    async def test_llm_failure_does_not_append_verification_for_normal_readings_only(
+        self, planner: RepairPlanner, retriever: RagRetriever
+    ) -> None:
+        llm = AsyncMock()
+        llm.complete = AsyncMock(side_effect=RuntimeError("network down"))
+        agent = TroubleshootAgent(
+            llm=llm,
+            tools={"repair_planner": planner, "rag_retriever": retriever},
+        )
+        state = _state_with_diagnosis()
+        state["sensor_readings"] = [
+            {"pid": "05", "name": "coolant_temp", "value": 88.0, "unit": "C"}
+        ]
+
+        result = await agent.execute(state)
+
+        assert not any(
+            "Verify live telemetry" in step["instruction"]
+            for step in result["repair_steps"]
+        )
 
 
 # ── Step outcome feedback ────────────────────────────────────────────
@@ -446,6 +561,121 @@ class TestStepOutcome:
         assert entry["inputs"]["outcome"] == "pass"
 
 
+class TestRepairReplan:
+    def _seeded_state(self) -> Any:
+        state = _state_with_diagnosis()
+        state["repair_steps"] = [
+            {
+                "index": 1,
+                "instruction": "Remove engine cover",
+                "part_uids": ["PWR.ENG.COVER.MAIN.TOP"],
+                "tools": ["ratchet"],
+                "torque_nm": None,
+                "warning": None,
+                "estimated_minutes": 2,
+                "3d_action": "highlight",
+                "outcome": "pass",
+                "motion": [],
+            },
+            {
+                "index": 2,
+                "instruction": "Remove cylinder 1 spark plug",
+                "part_uids": ["PWR.ENG.IGN.SPARKPLUG.CYL1"],
+                "tools": ["spark plug socket"],
+                "torque_nm": 25,
+                "warning": None,
+                "estimated_minutes": 5,
+                "3d_action": "explode",
+                "outcome": "fail",
+                "outcome_details": "bolt stripped in head",
+                "motion": [],
+            },
+            {
+                "index": 3,
+                "instruction": "Install new spark plug",
+                "part_uids": ["PWR.ENG.IGN.SPARKPLUG.CYL1"],
+                "tools": ["torque wrench"],
+                "torque_nm": 25,
+                "warning": None,
+                "estimated_minutes": 4,
+                "3d_action": "highlight",
+                "outcome": None,
+                "motion": [],
+            },
+        ]
+        return state
+
+    def test_classifies_stripped_fastener_problem(self) -> None:
+        assert classify_repair_problem("bolt stripped in head") == "fastener_problem"
+
+    @pytest.mark.asyncio
+    async def test_replan_preserves_completed_and_failed_step(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("AUTODIAG_DISABLE_RAG", "1")
+        llm = _llm_returning_json(
+            {
+                "steps": [
+                    {
+                        "instruction": "Stabilize the stripped fastener before continuing",
+                        "tools": ["extractor set"],
+                        "torque_nm": None,
+                        "warning": "Stop if the head is damaged.",
+                        "estimated_minutes": 8,
+                        "part_uids": ["PWR.ENG.IGN.SPARKPLUG.CYL1"],
+                        "3d_action": "focus",
+                    },
+                    {
+                        "instruction": "Install new spark plug after thread inspection",
+                        "tools": ["torque wrench"],
+                        "torque_nm": 25,
+                        "warning": None,
+                        "estimated_minutes": 5,
+                        "part_uids": ["PWR.ENG.IGN.SPARKPLUG.CYL1"],
+                        "3d_action": "highlight",
+                    },
+                ]
+            }
+        )
+        state = self._seeded_state()
+        agent = TroubleshootAgent(llm=llm)
+
+        result = await agent.replan_after_step_failure(
+            state,
+            step_index=2,
+            details="bolt stripped in head",
+        )
+
+        assert result["status"] == "updated_workflow"
+        assert result["issue_type"] == "fastener_problem"
+        steps = state["repair_steps"]
+        assert [step["index"] for step in steps] == [1, 2, 3, 4]
+        assert steps[0]["instruction"] == "Remove engine cover"
+        assert steps[0]["outcome"] == "pass"
+        assert steps[1]["outcome"] == "fail"
+        assert steps[1]["blocked"] is True
+        assert steps[1]["outcome_details"] == "bolt stripped in head"
+        assert steps[2]["replanned_from_step"] == 2
+        assert steps[2]["replan_reason"] == "fastener_problem"
+        assert "Stabilize" in steps[2]["instruction"]
+        assert state["repair_replans"][-1]["issue_type"] == "fastener_problem"
+        assert state["pending_commands"], "first recovery step should drive the 3D view"
+
+    @pytest.mark.asyncio
+    async def test_possible_wrong_diagnosis_pauses_without_replacing_steps(self) -> None:
+        state = self._seeded_state()
+        original = list(state["repair_steps"])
+        agent = TroubleshootAgent(llm=_llm_returning_json({"steps": []}))
+
+        result = await agent.replan_after_step_failure(
+            state,
+            step_index=2,
+            details="wrong part, this vehicle does not have this component",
+        )
+
+        assert result["status"] == "needs_human_review"
+        assert result["issue_type"] == "possible_wrong_diagnosis"
+        assert state["repair_steps"] == original
+
+
 # ── prompt sanity ────────────────────────────────────────────────────
 
 
@@ -462,5 +692,216 @@ class TestPrompt:
             "{sequence_block}",
             "{manual_block}",
             "{max_steps}",
+            "{safety_block}",
+            "{telemetry_block}",
         ):
             assert field in TROUBLESHOOT_PROMPT
+
+    def test_runtime_prompt_has_telemetry_placeholder(self) -> None:
+        assert "{telemetry_block}" in RUNTIME_TROUBLESHOOT_PROMPT
+
+
+class TestTelemetryContext:
+    def test_no_readings_or_anomalies_returns_none(self) -> None:
+        state = empty_state("sess-telemetry-empty")
+
+        assert _format_telemetry_context(state) == "(none)"
+
+    def test_live_readings_render_pid_name_value_and_unit(self) -> None:
+        state = empty_state("sess-telemetry-readings")
+        state["sensor_readings"] = [
+            {"pid": "0C", "name": "rpm", "value": 720.0, "unit": "rpm"},
+            {"pid": "05", "name": "coolant_temp", "value": 88.5, "unit": "C"},
+        ]
+
+        result = _format_telemetry_context(state)
+
+        assert "Live sensor readings:" in result
+        assert "rpm [0C] = 720.0 rpm" in result
+        assert "coolant_temp [05] = 88.5 C" in result
+
+    def test_recent_anomalies_render_severity_method_value_threshold_and_trend(self) -> None:
+        state = empty_state("sess-telemetry-anomalies")
+        state["anomaly_flags"] = [
+            {
+                "pid": "05",
+                "name": "coolant_temp",
+                "type": "threshold",
+                "severity": "critical",
+                "value": 118.0,
+                "threshold": 115.0,
+                "trend": "rising",
+            }
+        ]
+
+        result = _format_telemetry_context(state)
+
+        assert "Active anomaly flags:" in result
+        assert "coolant_temp [05] threshold severity=critical" in result
+        assert "value=118.0" in result
+        assert "threshold=115.0" in result
+        assert "trend=rising" in result
+
+    def test_stale_anomalies_are_excluded(self) -> None:
+        state = empty_state("sess-telemetry-stale")
+        state["anomaly_flags"] = [
+            {
+                "pid": "05",
+                "name": "coolant_temp",
+                "type": "threshold",
+                "severity": "critical",
+                "value": 118.0,
+                "timestamp": "2000-01-01T00:00:00",
+            }
+        ]
+
+        assert _format_telemetry_context(state) == "(none)"
+
+    @pytest.mark.asyncio
+    async def test_llm_prompt_includes_telemetry_context(
+        self, planner: RepairPlanner, retriever: RagRetriever
+    ) -> None:
+        llm = _llm_spark_plug_steps()
+        agent = TroubleshootAgent(
+            llm=llm,
+            tools={"repair_planner": planner, "rag_retriever": retriever},
+        )
+        state = _state_with_diagnosis()
+        state["sensor_readings"] = [
+            {"pid": "05", "name": "coolant_temp", "value": 118.0, "unit": "C"}
+        ]
+        state["anomaly_flags"] = [
+            {
+                "pid": "05",
+                "name": "coolant_temp",
+                "type": "threshold",
+                "severity": "critical",
+                "value": 118.0,
+                "threshold": 115.0,
+                "trend": "rising",
+            }
+        ]
+
+        await agent.execute(state)
+
+        prompt = llm.complete.await_args.kwargs["messages"][0]["content"]
+        assert "## Telemetry context" in prompt
+        assert "coolant_temp [05] = 118.0 C" in prompt
+        assert "coolant_temp [05] threshold severity=critical" in prompt
+
+
+# ── safety context → Step 0 ──────────────────────────────────────────
+
+
+class TestSafetyContextInTroubleshoot:
+    """Diagnosis.safety_context must produce a Step 0 prepended before repair steps."""
+
+    _SAFETY_MSG = (
+        "CRITICAL: COOLANT_TEMP is at 118.0 and RISING. "
+        "Turn off engine immediately to prevent overheating damage"
+    )
+
+    def _state_with_safety_context(self, safety_context: list[str]) -> Any:
+        s = _state_with_diagnosis()
+        s["diagnoses"][0]["safety_context"] = safety_context
+        return s
+
+    @pytest.mark.asyncio
+    async def test_no_step_0_when_safety_context_empty(
+        self, planner: RepairPlanner, retriever: RagRetriever
+    ) -> None:
+        """Empty safety_context → steps start at index 1, no is_safety_step flag."""
+        agent = TroubleshootAgent(
+            llm=_llm_spark_plug_steps(),
+            tools={"repair_planner": planner, "rag_retriever": retriever},
+        )
+        state = self._state_with_safety_context([])
+        result = await agent.execute(state)
+
+        steps = result["repair_steps"]
+        assert steps[0]["index"] == 1
+        assert not any(s.get("is_safety_step") for s in steps)
+
+    @pytest.mark.asyncio
+    async def test_step_0_prepended_when_safety_context_present(
+        self, planner: RepairPlanner, retriever: RagRetriever
+    ) -> None:
+        """Non-empty safety_context → Step 0 with is_safety_step=True prepended."""
+        agent = TroubleshootAgent(
+            llm=_llm_spark_plug_steps(),
+            tools={"repair_planner": planner, "rag_retriever": retriever},
+        )
+        state = self._state_with_safety_context([self._SAFETY_MSG])
+        result = await agent.execute(state)
+
+        steps = result["repair_steps"]
+        assert steps[0]["index"] == 0, "Safety step must have index 0"
+        assert steps[0].get("is_safety_step") is True
+        assert self._SAFETY_MSG in steps[0]["instruction"]
+
+    @pytest.mark.asyncio
+    async def test_step_0_has_warning_flag(
+        self, planner: RepairPlanner, retriever: RagRetriever
+    ) -> None:
+        """Step 0 must have a non-empty warning field."""
+        agent = TroubleshootAgent(
+            llm=_llm_spark_plug_steps(),
+            tools={"repair_planner": planner, "rag_retriever": retriever},
+        )
+        state = self._state_with_safety_context([self._SAFETY_MSG])
+        result = await agent.execute(state)
+
+        safety_step = result["repair_steps"][0]
+        assert safety_step.get("warning"), "Safety step must have a non-empty warning"
+
+    @pytest.mark.asyncio
+    async def test_regular_steps_retain_1_based_indices_with_safety_context(
+        self, planner: RepairPlanner, retriever: RagRetriever
+    ) -> None:
+        """Regular steps keep 1-based indices even when Step 0 is prepended."""
+        agent = TroubleshootAgent(
+            llm=_llm_spark_plug_steps(),
+            tools={"repair_planner": planner, "rag_retriever": retriever},
+        )
+        state = self._state_with_safety_context([self._SAFETY_MSG])
+        result = await agent.execute(state)
+
+        regular = [s for s in result["repair_steps"] if not s.get("is_safety_step")]
+        assert regular[0]["index"] == 1
+        assert regular[-1]["index"] == len(regular)
+
+    @pytest.mark.asyncio
+    async def test_step_0_emits_highlight_command_at_step_index_0(
+        self, planner: RepairPlanner, retriever: RagRetriever
+    ) -> None:
+        """Step 0 must emit a highlight_parts command with step_index=0."""
+        agent = TroubleshootAgent(
+            llm=_llm_spark_plug_steps(),
+            tools={"repair_planner": planner, "rag_retriever": retriever},
+        )
+        state = self._state_with_safety_context([self._SAFETY_MSG])
+        result = await agent.execute(state)
+
+        cmds = result["pending_commands"]
+        safety_highlights = [
+            c for c in cmds
+            if c["method"] == "highlight_parts"
+            and c["params"].get("step_index") == 0
+        ]
+        assert len(safety_highlights) >= 1
+
+    @pytest.mark.asyncio
+    async def test_missing_safety_context_key_treated_as_empty(
+        self, planner: RepairPlanner, retriever: RagRetriever
+    ) -> None:
+        """Diagnosis without safety_context key must not produce a Step 0 (backward compat)."""
+        agent = TroubleshootAgent(
+            llm=_llm_spark_plug_steps(),
+            tools={"repair_planner": planner, "rag_retriever": retriever},
+        )
+        state = _state_with_diagnosis()  # no safety_context key set at all
+        result = await agent.execute(state)
+
+        steps = result["repair_steps"]
+        assert steps[0]["index"] == 1
+        assert not any(s.get("is_safety_step") for s in steps)

@@ -1,105 +1,151 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { useState } from "react";
+import { BottomRail } from "@/components/layout/BottomRail";
+import { CriticalAlertBanner } from "@/components/alerts/CriticalAlertBanner";
 import { ChatPanel } from "@/components/panels/ChatPanel";
 import { DTCPanel } from "@/components/panels/DTCPanel";
-import { DiagnosisPanel } from "@/components/panels/DiagnosisPanel";
 import { ConfirmationGate } from "@/components/panels/ConfirmationRequest";
-import { SensorDashboard } from "@/components/panels/SensorDashboard";
-import { WorkflowPanel } from "@/components/panels/WorkflowPanel";
 import { XRayToggle } from "@/components/twin/XRayToggle";
-import { useSessionStore } from "@/store/sessionStore";
+import { VehicleHeader } from "@/components/layout/VehicleHeader";
+import { surfaceTokens } from "@/styles/tokens";
+import { useSceneStore } from "@/store/sceneStore";
 
 const VehicleScene = dynamic(
   () => import("@/components/twin/VehicleScene").then((m) => m.VehicleScene),
   { ssr: false },
 );
 
-/** Toast shown when the backend escalates to technician */
-function EscalationToast() {
-  const status = useSessionStore((s) => s.escalationStatus);
-  const setStatus = useSessionStore((s) => s.setEscalationStatus);
-
-  if (!status) return null;
-
-  return (
-    <div className="absolute bottom-12 left-1/2 z-20 -translate-x-1/2">
-      <div className="flex items-center gap-3 rounded-xl border border-orange-700/40 bg-orange-950/90 px-4 py-3 shadow-2xl backdrop-blur-sm">
-        <svg
-          className="h-4 w-4 shrink-0 text-orange-400"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-          strokeWidth={2}
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"
-          />
-        </svg>
-        <div>
-          <p className="text-xs font-semibold text-orange-300">Escalated to technician</p>
-          <p className="text-[11px] text-orange-400/80">{status}</p>
-        </div>
-        <button
-          onClick={() => setStatus(null)}
-          className="ml-2 text-orange-500 transition-colors hover:text-orange-300"
-          aria-label="Dismiss"
-        >
-          <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-          </svg>
-        </button>
-      </div>
-    </div>
-  );
-}
-
 export default function Home() {
+  const [leftOverlayOpen, setLeftOverlayOpen] = useState(false);
+  const xrayMode = useSceneStore((s) => s.xrayMode);
+
   return (
-    // lg+: 3D twin takes remaining width, chat fixed 400px right
-    // <lg: stacked (3D top 55vh, chat bottom 45vh)
-    <main className="flex h-screen w-screen flex-col overflow-hidden lg:flex-row">
-
-      {/* ── 3D Twin column ─────────────────────────────────────────────────── */}
-      <div className="relative flex h-[55vh] w-full flex-col lg:h-full lg:flex-1">
-
-        {/* 3D canvas fills the column above the sensor dashboard */}
-        <div className="relative flex-1 overflow-hidden">
-          <VehicleScene />
-
-          {/* Top-left: DTC fault-code panel */}
-          <div className="absolute left-3 top-3 z-10 pointer-events-auto">
-            <DTCPanel />
-          </div>
-
-          {/* Top-right: X-ray toggle */}
-          <div className="absolute right-3 top-3 z-10">
-            <XRayToggle />
-          </div>
-
-          {/* Center-top: Diagnosis panel (visible only when diagnoses exist) */}
-          <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center px-3 lg:left-80 lg:right-0">
-            <DiagnosisPanel />
-          </div>
-
-          {/* Bottom-center toast for escalations */}
-          <EscalationToast />
-
-          {/* Bottom workflow rail while troubleshoot is active */}
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20">
-            <WorkflowPanel />
-          </div>
+    <main
+      className="relative h-screen w-screen overflow-hidden"
+      style={{ backgroundColor: surfaceTokens.base }}
+    >
+      <div
+        className="flex h-full w-full items-center justify-center px-6 text-center min-[1280px]:hidden"
+        style={{ backgroundColor: surfaceTokens.base }}
+      >
+        <div
+          className="rounded-lg border px-5 py-4"
+          style={{
+            backgroundColor: surfaceTokens.raised,
+            borderColor: surfaceTokens.elevated,
+          }}
+        >
+          <p className="text-sm font-semibold text-brand-text">Minimum resolution: 1280px wide</p>
         </div>
-
-        {/* Sensor dashboard — sits at the bottom of the 3D column */}
-        <SensorDashboard />
       </div>
 
-      {/* ── Chat sidebar ───────────────────────────────────────────────────── */}
-      <div className="h-[45vh] w-full shrink-0 lg:h-full lg:w-[400px]">
-        <ChatPanel />
+      <div className="hidden h-full w-full min-[1280px]:block">
+        <VehicleHeader />
+        <CriticalAlertBanner />
+
+        <div className="mt-12 grid h-[calc(100vh-48px)] grid-cols-[clamp(240px,18vw,320px)_minmax(480px,1fr)_clamp(300px,22vw,400px)] grid-rows-[minmax(0,1fr)_auto] max-[1044px]:grid-cols-[48px_minmax(480px,1fr)_clamp(300px,22vw,400px)]">
+          <aside
+            className="min-h-0 overflow-y-auto border-r p-3 max-[1044px]:p-0"
+            style={{
+              backgroundColor: surfaceTokens.raised,
+              borderColor: surfaceTokens.elevated,
+            }}
+          >
+            <div className="autodiag-panel-fill max-[1044px]:hidden">
+              <DTCPanel />
+            </div>
+            <div className="hidden h-full items-start justify-center pt-3 max-[1044px]:flex">
+              <button
+                type="button"
+                onClick={() => setLeftOverlayOpen(true)}
+                className="flex h-9 w-9 items-center justify-center rounded-md border text-brand-text transition-colors hover:bg-brand-surface"
+                style={{
+                  backgroundColor: surfaceTokens.raised,
+                  borderColor: surfaceTokens.elevated,
+                }}
+                aria-label="Open fault codes"
+                title="Fault Codes"
+              >
+                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v4m0 4h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+                </svg>
+              </button>
+            </div>
+          </aside>
+
+          <section
+            className="relative min-h-0 min-w-[480px] overflow-hidden border-2"
+            style={{
+              borderColor: xrayMode ? "#A8D8FF" : "transparent",
+              transition: "border-color 200ms ease",
+            }}
+          >
+            <VehicleScene />
+            {xrayMode && (
+              <div
+                className="animate-xray-pulse pointer-events-none absolute left-3 top-3 z-10 font-mono text-[10px] font-semibold tracking-widest"
+                style={{ color: "#A8D8FF" }}
+              >
+                X-RAY MODE
+              </div>
+            )}
+            <div className="absolute right-3 top-3 z-10">
+              <XRayToggle />
+            </div>
+          </section>
+
+          <aside
+            id="autodiag-right-panel"
+            className="min-h-0 overflow-y-auto border-l"
+            style={{
+              backgroundColor: surfaceTokens.raised,
+              borderColor: surfaceTokens.elevated,
+            }}
+          >
+            <ChatPanel />
+          </aside>
+
+          <section
+            className="col-span-3 max-h-[35vh] min-h-12 overflow-y-auto border-t"
+            style={{
+              backgroundColor: surfaceTokens.raised,
+              borderColor: surfaceTokens.elevated,
+            }}
+          >
+            <BottomRail />
+          </section>
+        </div>
+
+        {leftOverlayOpen && (
+          <div
+            className="fixed bottom-0 left-12 top-12 z-30 hidden w-[min(320px,calc(100vw-48px))] overflow-y-auto border-r p-3 shadow-2xl max-[1044px]:block"
+            style={{
+              backgroundColor: surfaceTokens.raised,
+              borderColor: surfaceTokens.elevated,
+            }}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase tracking-wide text-brand-muted">
+                Fault Codes
+              </span>
+              <button
+                type="button"
+                onClick={() => setLeftOverlayOpen(false)}
+                className="flex h-8 w-8 items-center justify-center rounded-md text-brand-muted transition-colors hover:bg-brand-surface hover:text-brand-text"
+                aria-label="Close fault codes"
+              >
+                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+            <div className="autodiag-panel-fill">
+              <DTCPanel />
+            </div>
+          </div>
+        )}
       </div>
 
       {/* ── Blocking confirmation modal ─────────────────────────────────────── */}

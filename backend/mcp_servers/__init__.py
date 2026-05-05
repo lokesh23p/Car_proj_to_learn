@@ -45,6 +45,9 @@ def build_mcp_tool_registry(
     - ``dtc_resolver``     (:class:`~backend.agents.tools.dtc_resolver.DtcResolver`)
     - ``obd_scanner``      (:class:`~backend.agents.tools.obd_scanner.ObdScanner`)
     - ``repair_planner``   (:class:`~backend.agents.tools.repair_planner.RepairPlanner`)
+    - ``part_context_lookup`` (:class:`~backend.agents.tools.part_context_lookup.PartContextLookup`)
+    - ``part_motion_lookup`` (:class:`~backend.agents.tools.part_motion_lookup.PartMotionLookup`)
+    - ``part_validation``  (:class:`~backend.agents.tools.part_validation.PartValidation`)
     - ``manuals_server``   (``backend.mcp_servers.manuals_server`` module, for agents
       that call MCP tool functions directly)
     - ``parts_server``     (``backend.mcp_servers.parts_server`` module)
@@ -68,6 +71,9 @@ def build_mcp_tool_registry(
     # Import tool classes
     from backend.agents.tools.dtc_resolver import DtcResolver
     from backend.agents.tools.obd_scanner import ObdScanner
+    from backend.agents.tools.part_context_lookup import PartContextLookup
+    from backend.agents.tools.part_motion_lookup import PartMotionLookup
+    from backend.agents.tools.part_validation import PartValidation
     from backend.agents.tools.rag_retriever import RagRetriever
     from backend.agents.tools.repair_planner import RepairPlanner
 
@@ -92,11 +98,25 @@ def build_mcp_tool_registry(
         preloaded_corpus=rag_corpus,
     )
 
+    dtc_resolver = DtcResolver()
+    part_motion_lookup = PartMotionLookup()
+    part_validation = PartValidation()
+    part_context_lookup = PartContextLookup(
+        tools={
+            "dtc_resolver": dtc_resolver,
+            "part_motion_lookup": part_motion_lookup,
+            "part_validation": part_validation,
+        }
+    )
+
     registry: dict[str, Any] = {
         "rag_retriever": retriever,
-        "dtc_resolver": DtcResolver(),
+        "dtc_resolver": dtc_resolver,
         "obd_scanner": ObdScanner(),
         "repair_planner": RepairPlanner(),
+        "part_motion_lookup": part_motion_lookup,
+        "part_validation": part_validation,
+        "part_context_lookup": part_context_lookup,
         "manuals_server": manuals_server,
         "parts_server": parts_server,
         "history_server": history_server,

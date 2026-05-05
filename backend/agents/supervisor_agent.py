@@ -3,7 +3,7 @@
 The supervisor is the entry node of the LangGraph engine. It performs a
 single short LLM call to map the most recent user message onto one of six
 intents (``scan``, ``diagnostic``, ``troubleshoot``, ``sensor``,
-``knowledge``, ``end``) and writes the result to ``state['next_agent']``.
+``knowledge``, ``rul``, ``end``) and writes the result to ``state['next_agent']``.
 
 Routing rules (per ``langgraph-agents`` skill §"Supervisor routing logic"):
 
@@ -38,11 +38,26 @@ _TROUBLESHOOT_ACTIONS = frozenset({
 
 
 VALID_INTENTS: frozenset[str] = frozenset(
-    {"scan", "diagnostic", "troubleshoot", "sensor", "knowledge", "end"}
+    {"scan", "diagnostic", "troubleshoot", "sensor", "knowledge", "rul", "end"}
 )
 DEFAULT_INTENT = "knowledge"
 _PRESEEDED_INTENTS: frozenset[str] = frozenset(
-    {"scan", "diagnostic", "troubleshoot", "sensor", "knowledge"}
+    {"scan", "diagnostic", "troubleshoot", "sensor", "knowledge", "rul"}
+)
+
+_RUL_TERMS = frozenset(
+    {
+        "rul",
+        "remaining useful life",
+        "useful life",
+        "remaining life",
+        "health forecast",
+        "battery health",
+        "component health",
+        "subsystem health",
+        "service forecast",
+        "predictive maintenance",
+    }
 )
 
 
@@ -83,10 +98,14 @@ Available intents — read carefully, the boundaries matter:
                   "walk me through this repair", "show me the repair procedure")
 - sensor       — inspect, graph, or explain live sensor readings or anomalies
                  (e.g. "show RPM", "why is coolant temp high", "check fuel trim")
-- knowledge    — look up a specific FACT from the service manual: torque values,
-                 part numbers, fluid specs, wiring diagrams
-                 (e.g. "spark plug torque spec", "wiring diagram for MAF sensor",
-                  "what part number is the oxygen sensor")
+- rul          — component health / Remaining Useful Life / predictive maintenance
+                 forecasts from existing sensor history
+                 (e.g. "battery health", "show RUL", "remaining useful life")
+- knowledge    — general automotive question, open-ended diagnostic help,
+                 explanation of symptoms or systems, or anything that doesn't
+                 fit the other categories; also used when manual lookup is
+                 not applicable (e.g. "what causes P0171", "is 95°C coolant temp
+                  normal", "spark plug torque spec", "wiring diagram for MAF sensor")
 - end          — conversation is finished: greetings, goodbyes, thanks, small talk
 
 Key distinction — troubleshoot vs knowledge:
@@ -229,6 +248,9 @@ def _rule_based_intent(message: str) -> str | None:
         # Causal question words alongside a DTC → diagnostic
         if any(w in low for w in ("why", "what cause", "what caused", "root cause")):
             return "diagnostic"
+
+    if any(term in low for term in _RUL_TERMS):
+        return "rul"
 
     return None
 

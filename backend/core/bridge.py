@@ -52,6 +52,7 @@ except ImportError:  # pragma: no cover
     class GraphRecursionError(RuntimeError):  # type: ignore[no-redef]
         pass
 
+from backend.core.ace_scheduler import get_ace_scheduler
 from backend.core.event_bus import EventBus, get_event_bus
 from backend.core.sensor_thresholds import (
     DEFAULT_SENSOR_THRESHOLDS,
@@ -1418,6 +1419,7 @@ async def handle_feedback(params: dict[str, Any], bus: EventBus) -> dict[str, An
                         "new_weight": round(new_w, 4),
                     }
                 await update_outcome(_age_client, trace_id, "partial", rating / 5.0)
+            get_ace_scheduler().record_outcome()
         except Exception as exc:  # noqa: BLE001 — fail-soft
             logger.warning("handle_feedback: KG update failed for %s: %s", diagnosis_id, exc)
 
@@ -1476,13 +1478,18 @@ async def handle_repair_completed(
     )
 
     if not _kg_bypass_enabled() and _age_client is not None:
-        from backend.knowledge_graph.decision_trace import update_outcome  # noqa: PLC0415
+        from backend.knowledge_graph.decision_trace import (  # noqa: PLC0415
+            canonicalize_outcome_status,
+            update_outcome,
+        )
 
         traces: dict[str, Any] = state.get("diagnosis_traces") or {}
         meta: dict[str, Any] | None = traces.get(diagnosis_id)
         if meta:
             try:
-                await update_outcome(_age_client, meta["trace_id"], outcome, score)
+                canonical_outcome = canonicalize_outcome_status(outcome)
+                await update_outcome(_age_client, meta["trace_id"], canonical_outcome, score)
+                get_ace_scheduler().record_outcome()
             except Exception as exc:  # noqa: BLE001 — fail-soft
                 logger.warning(
                     "handle_repair_completed: trace update failed for %s: %s",
@@ -1562,14 +1569,15 @@ async def handle_submit_skill_review(
 
     new_status = "human_approved" if decision == "approve" else "human_denied"
 
-    await _age_client.execute_cypher(
+    rows = await _age_client.execute_cypher(
         graph="autodiag_procedural",
         query="""
-            MATCH (p:PendingProposal {id: $id})
+            MATCH (p:PendingProposal {id: $id, status: 'curator_approved'})
             SET p.status           = $status,
                 p.technician_id    = $technician_id,
                 p.technician_notes = $notes,
                 p.reviewed_at      = $ts
+            RETURN p.id AS id
         """,
         params={
             "id":            proposal_id,
@@ -1578,7 +1586,16 @@ async def handle_submit_skill_review(
             "notes":         params.get("notes") or "",
             "ts":            time.time(),
         },
+        columns=["id"],
     )
+
+    if not rows:
+        return {
+            "error": {
+                "code": INVALID_PARAMS,
+                "message": f"Proposal {proposal_id} not found or not in curator_approved status",
+            }
+        }
 
     logger.info(
         "Human review: %s proposal=%s technician=%s",

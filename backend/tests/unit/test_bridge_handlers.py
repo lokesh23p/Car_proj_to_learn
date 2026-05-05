@@ -254,6 +254,74 @@ class TestRepairCompleted:
         assert status_updates[0]["params"]["diagnosis_id"] == did
         assert status_updates[0]["params"]["status"] == "resolved"
 
+    @pytest.mark.asyncio
+    async def test_repair_completed_records_scheduler_outcome_after_trace_update(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Successful KG outcome writes increment the ACE reflection counter."""
+        from unittest.mock import AsyncMock, MagicMock
+        from backend.core import bridge as bridge_mod
+
+        sid, did = "s-ace-repair", "diag-ace-repair"
+        state = bridge_mod._diagnostic_state(sid)
+        state["diagnosis_traces"] = {did: {"trace_id": "trace-ace-repair"}}
+        bridge_mod.get_session(sid)["diagnostic_state"] = state
+
+        original_age = bridge_mod._age_client
+        bridge_mod._age_client = MagicMock()
+        recorder = MagicMock()
+        monkeypatch.setattr(
+            "backend.knowledge_graph.decision_trace.update_outcome",
+            AsyncMock(),
+        )
+        monkeypatch.setattr(bridge_mod, "get_ace_scheduler", MagicMock(return_value=recorder))
+
+        try:
+            await bridge_mod.handle_repair_completed(
+                {"session_id": sid, "diagnosis_id": did, "outcome": "success"},
+                MockBus(),
+            )
+        finally:
+            bridge_mod._age_client = original_age
+
+        recorder.record_outcome.assert_called_once_with()
+
+    @pytest.mark.asyncio
+    async def test_repair_completed_maps_failed_to_denied_for_outcome_status(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """repair_completed outcome=failed writes canonical denied status."""
+        from unittest.mock import AsyncMock, MagicMock
+        from backend.core import bridge as bridge_mod
+
+        sid, did = "s-ace-failed-map", "diag-ace-failed-map"
+        state = bridge_mod._diagnostic_state(sid)
+        state["diagnosis_traces"] = {did: {"trace_id": "trace-ace-failed-map"}}
+        bridge_mod.get_session(sid)["diagnostic_state"] = state
+
+        original_age = bridge_mod._age_client
+        bridge_mod._age_client = MagicMock()
+        update_outcome_mock = AsyncMock()
+        monkeypatch.setattr(
+            "backend.knowledge_graph.decision_trace.update_outcome",
+            update_outcome_mock,
+        )
+        monkeypatch.setattr(bridge_mod, "get_ace_scheduler", MagicMock(return_value=MagicMock()))
+
+        try:
+            await bridge_mod.handle_repair_completed(
+                {"session_id": sid, "diagnosis_id": did, "outcome": "failed"},
+                MockBus(),
+            )
+        finally:
+            bridge_mod._age_client = original_age
+
+        assert update_outcome_mock.await_count == 1
+        status_arg = update_outcome_mock.await_args.args[2]
+        assert status_arg == "denied"
+
 
 # ── Fixture: bridge module with mocked AGE client ────────────────────────────
 
@@ -511,7 +579,8 @@ class TestStepOutcomeReplan:
 @pytest.mark.asyncio
 async def test_submit_skill_review_approve(bridge_with_mock_age):
     bridge, mock_age = bridge_with_mock_age
-    mock_age.execute_cypher.return_value = []  # void SET
+    # RETURN p.id row signals that the MATCH found a curator_approved proposal
+    mock_age.execute_cypher.return_value = [{"id": "prop-abc"}]
     result = await bridge.handle_submit_skill_review(
         {
             "proposal_id": "prop-abc",
@@ -531,7 +600,7 @@ async def test_submit_skill_review_approve(bridge_with_mock_age):
 @pytest.mark.asyncio
 async def test_submit_skill_review_deny(bridge_with_mock_age):
     bridge, mock_age = bridge_with_mock_age
-    mock_age.execute_cypher.return_value = []
+    mock_age.execute_cypher.return_value = [{"id": "prop-xyz"}]
     result = await bridge.handle_submit_skill_review(
         {"proposal_id": "prop-xyz", "decision": "deny", "technician_id": "tech-01"},
         None,
@@ -557,6 +626,25 @@ async def test_submit_skill_review_missing_proposal_id(bridge_with_mock_age):
     bridge, mock_age = bridge_with_mock_age
     result = await bridge.handle_submit_skill_review({"decision": "approve"}, None)
     assert "error" in result
+
+
+@pytest.mark.asyncio
+async def test_submit_skill_review_not_curator_approved_returns_error(bridge_with_mock_age):
+    """submit_skill_review returns error when proposal is not in curator_approved status.
+
+    The Cypher MATCH now filters by status='curator_approved', so proposals
+    in any other state (e.g., pending, human_approved, promoted) return no
+    rows and trigger the guard.
+    """
+    bridge, mock_age = bridge_with_mock_age
+    # Empty return → MATCH found no curator_approved proposal with this ID
+    mock_age.execute_cypher.return_value = []
+    result = await bridge.handle_submit_skill_review(
+        {"proposal_id": "prop-not-ready", "decision": "approve"},
+        None,
+    )
+    assert "error" in result
+    assert "not found" in result["error"]["message"] or "curator_approved" in result["error"]["message"]
 
 
 # ── Task 6: handle_promote_skill_version ─────────────────────────────────────
@@ -586,3 +674,156 @@ async def test_handle_promote_skill_version_missing_id(bridge_with_mock_age):
     bridge, _ = bridge_with_mock_age
     result = await bridge.handle_promote_skill_version({}, None)
     assert "error" in result
+
+
+@pytest.mark.asyncio
+async def test_promote_skill_version_rejected_when_not_human_approved(bridge_with_mock_age):
+    """promote_skill_version returns an error when the proposal lacks human_approved status.
+
+    The promote_proposal function queries with status='human_approved'; an
+    empty result means the proposal either doesn't exist or wasn't approved,
+    and the bridge must surface that as an error.
+    """
+    bridge, mock_age = bridge_with_mock_age
+    # promote_proposal's first execute_cypher call (fetch human_approved) returns empty
+    mock_age.execute_cypher.return_value = []
+    result = await bridge.handle_promote_skill_version(
+        {"proposal_id": "prop-curator-only"}, None
+    )
+    assert "error" in result
+    assert result["error"]["code"] == -32603  # INTERNAL_ERROR
+    assert "not human_approved" in result["error"]["message"] or "not found" in result["error"]["message"]
+
+
+# ── Task 4 acceptance: full operator flow ─────────────────────────────────────
+
+class TestFullReviewToPromotionFlow:
+    """End-to-end operator flow: list_pending_reviews → submit_skill_review → promote_skill_version.
+
+    Acceptance criterion (checklist item 4):
+        A curated proposal can be reviewed and promoted in a single supported
+        runtime path.
+    """
+
+    def setup_method(self) -> None:
+        from backend.core import bridge as bridge_mod
+        bridge_mod.SESSION_STORE.clear()
+
+    @pytest.mark.asyncio
+    async def test_full_review_to_promotion_three_step_flow(self, bridge_with_mock_age):
+        bridge, mock_age = bridge_with_mock_age
+        proposal_id = "prop-e2e-flow"
+
+        # Wire up execute_cypher responses for the entire flow in call order:
+        #   step 1 — list_pending_reviews (1 call)
+        #   step 2 — submit_skill_review  (1 call: SET + RETURN)
+        #   step 3 — promote_skill_version → promote_proposal (6 calls)
+        mock_age.execute_cypher.side_effect = [
+            # list_pending_reviews: return one curator_approved proposal
+            [
+                {
+                    "id": proposal_id,
+                    "dtc_pattern": "P0301",
+                    "vehicle_class": "Toyota/Corolla",
+                    "evidence_count": 5,
+                    "confirmation_rate": 0.8,
+                    "denial_rate": 0.1,
+                    "proposed_change": "Increase CAUSED_BY weight for P0301 → spark plug",
+                    "supporting_trace_ids": '["t1","t2","t3"]',
+                    "curator_reason": "All 5 gates passed",
+                    "created_at": 1700000000.0,
+                }
+            ],
+            # submit_skill_review: MATCH curator_approved + SET + RETURN p.id
+            [{"id": proposal_id}],
+            # promote_proposal [1/6]: fetch human_approved proposal
+            [
+                {
+                    "id": proposal_id,
+                    "dtc_pattern": "P0301",
+                    "vehicle_class": "Toyota/Corolla",
+                    "proposed_change": "Increase CAUSED_BY weight",
+                    "supporting_trace_ids": '["t1","t2","t3"]',
+                }
+            ],
+            # promote_proposal [2/6]: find current SkillVersion
+            [{"skill_name": "dtc-pattern-analysis", "version": "0.1.0", "version_id": "sv-001"}],
+            # promote_proposal [3/6]: calculate_success_rate
+            [{"total": 5, "confirmed": 4}],
+            # promote_proposal [4/6]: CREATE new SkillVersion node
+            [],
+            # promote_proposal [5/6]: CREATE SUPERSEDES edge
+            [],
+            # promote_proposal [6/6]: mark proposal promoted
+            [],
+        ]
+
+        # ── Step 1: List curator-approved proposals ───────────────────────────
+        list_result = await bridge.handle_list_pending_reviews({}, None)
+        assert list_result["result"]["count"] == 1
+        proposal = list_result["result"]["proposals"][0]
+        assert proposal["id"] == proposal_id
+        assert proposal["dtc_pattern"] == "P0301"
+        assert proposal["supporting_trace_ids"] == ["t1", "t2", "t3"]  # deserialized
+
+        # ── Step 2: Technician approves the proposal ──────────────────────────
+        submit_result = await bridge.handle_submit_skill_review(
+            {
+                "proposal_id": proposal_id,
+                "decision": "approve",
+                "technician_id": "tech-senior-01",
+                "notes": "Consistent with field experience on 2020 Corolla",
+            },
+            None,
+        )
+        assert "error" not in submit_result
+        assert submit_result["result"]["status"] == "approved"
+        assert submit_result["result"]["proposal_id"] == proposal_id
+        # Verify the Cypher SET used human_approved (not curator_approved)
+        submit_call_params = mock_age.execute_cypher.call_args_list[1][1]["params"]
+        assert submit_call_params["status"] == "human_approved"
+        assert submit_call_params["technician_id"] == "tech-senior-01"
+
+        # ── Step 3: Promote to new SkillVersion ───────────────────────────────
+        promote_result = await bridge.handle_promote_skill_version(
+            {"proposal_id": proposal_id}, None
+        )
+        assert "error" not in promote_result
+        assert promote_result["result"]["new_version"] == "0.2.0"
+        assert promote_result["result"]["skill_name"] == "dtc-pattern-analysis"
+        assert promote_result["result"]["success_rate"] == pytest.approx(0.8)
+        assert "new_version_id" in promote_result["result"]
+
+        # Total execute_cypher calls: 1 (list) + 1 (submit) + 6 (promote) = 8
+        assert mock_age.execute_cypher.call_count == 8
+
+    @pytest.mark.asyncio
+    async def test_deny_path_does_not_allow_subsequent_promotion(self, bridge_with_mock_age):
+        """When a technician denies a proposal, promotion must fail.
+
+        After submit_skill_review sets status='human_denied', the promote
+        step's MATCH (status='human_approved') returns nothing, so promote
+        returns an error rather than creating a SkillVersion.
+        """
+        bridge, mock_age = bridge_with_mock_age
+        proposal_id = "prop-denied-flow"
+
+        mock_age.execute_cypher.side_effect = [
+            # submit_skill_review: deny — MATCH curator_approved + RETURN p.id
+            [{"id": proposal_id}],
+            # promote_proposal: fetch with status='human_approved' → not found
+            [],
+        ]
+
+        deny_result = await bridge.handle_submit_skill_review(
+            {"proposal_id": proposal_id, "decision": "deny", "technician_id": "tech-02"},
+            None,
+        )
+        assert deny_result["result"]["status"] == "denied"
+
+        # Attempt to promote a denied proposal must fail
+        promote_result = await bridge.handle_promote_skill_version(
+            {"proposal_id": proposal_id}, None
+        )
+        assert "error" in promote_result
+        assert promote_result["error"]["code"] == -32603

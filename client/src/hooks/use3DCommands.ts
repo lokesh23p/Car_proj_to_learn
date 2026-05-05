@@ -15,6 +15,7 @@ export function use3DCommands(): void {
   const clearHighlights = useSceneStore((s) => s.clearHighlights);
   const focusPart = useSceneStore((s) => s.focusPart);
   const setExplodedStep = useSceneStore((s) => s.setExplodedStep);
+  const applyRulOverlay = useSceneStore((s) => s.applyRulOverlay);
 
   useEffect(() => {
     if (queue.length === 0) return;
@@ -41,6 +42,18 @@ export function use3DCommands(): void {
         clearHighlights();
         break;
       }
+      case "show_rul_overlay": {
+        applyRulOverlay(cmd.params.estimates);
+        break;
+      }
     }
-  }, [queue, consume, applyHighlights, clearHighlights, focusPart, setExplodedStep]);
+  }, [
+    queue,
+    consume,
+    applyHighlights,
+    clearHighlights,
+    focusPart,
+    setExplodedStep,
+    applyRulOverlay,
+  ]);
 }

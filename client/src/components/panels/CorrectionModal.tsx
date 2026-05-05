@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useSessionStore, type Diagnosis } from "@/store/sessionStore";
 import { sendBridge } from "@/hooks/useBridge";
+import { surfaceTokens } from "@/styles/tokens";
 
 /**
  * Modal for technician correction. Sends feedback with wrong_part_uid /
@@ -72,7 +73,13 @@ export function CorrectionModal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div className="w-full max-w-md rounded-xl border border-brand-border bg-brand-surface p-5 shadow-2xl">
+      <div
+        className="w-full max-w-md rounded-xl border p-5 shadow-2xl"
+        style={{
+          backgroundColor: surfaceTokens.overlay,
+          borderColor: surfaceTokens.floating,
+        }}
+      >
         <h3 className="text-sm font-semibold text-brand-text">
           Disagree with diagnosis
         </h3>

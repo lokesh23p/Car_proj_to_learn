@@ -1,21 +1,24 @@
 "use client";
 
-import { Suspense, useCallback, useEffect } from "react";
+import { Suspense, useCallback, useEffect, useMemo } from "react";
 import { Canvas, type ThreeEvent } from "@react-three/fiber";
-import { ContactShadows, Environment, Stats } from "@react-three/drei";
+import { ContactShadows, Environment, Stats, Grid } from "@react-three/drei";
 import * as THREE from "three";
 
 import { use3DCommands } from "@/hooks/use3DCommands";
 import { sendBridge } from "@/hooks/useBridge";
 import { useSceneStore } from "@/store/sceneStore";
 import { useSessionStore } from "@/store/sessionStore";
+import { surfaceTokens } from "@/styles/tokens";
 
 import { CameraController, INITIAL_CAMERA_POS } from "./CameraController";
 import { ExplodedView } from "./ExplodedView";
 import { PartHighlighter } from "./PartHighlighter";
 import { PartTooltip } from "./PartTooltip";
+import { ScanPlane } from "./ScanPlane";
 import { VehicleModel } from "./VehicleModel";
 import { XRayController } from "./XRayController";
+import { XRAY_BODY_ZONE } from "./partMeshes";
 
 /** Render-null component that drains the 3D command queue from inside <Canvas>. */
 function CommandConsumer() {
@@ -29,6 +32,49 @@ function PlaceholderVehicle() {
     <mesh position={[0, 0, 0]} castShadow receiveShadow>
       <boxGeometry args={[2.4, 1.0, 4.5]} />
       <meshStandardMaterial color="#3b82f6" metalness={0.35} roughness={0.45} />
+    </mesh>
+  );
+}
+
+function ShowroomContactPool() {
+  const texture = useMemo(() => {
+    const size = 512;
+    const canvas = document.createElement("canvas");
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      const gradient = ctx.createRadialGradient(
+        size / 2,
+        size / 2,
+        size * 0.04,
+        size / 2,
+        size / 2,
+        size * 0.5,
+      );
+      gradient.addColorStop(0, "rgba(44, 55, 66, 0.48)");
+      gradient.addColorStop(0.42, "rgba(31, 39, 48, 0.26)");
+      gradient.addColorStop(0.72, "rgba(18, 22, 27, 0.12)");
+      gradient.addColorStop(1, "rgba(11, 13, 16, 0)");
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, size, size);
+    }
+    const map = new THREE.CanvasTexture(canvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.needsUpdate = true;
+    return map;
+  }, []);
+
+  return (
+    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.565, 0]} renderOrder={-1}>
+      <planeGeometry args={[9.5, 7]} />
+      <meshBasicMaterial
+        alphaMap={texture}
+        color={surfaceTokens.elevated}
+        depthWrite={false}
+        opacity={0.85}
+        transparent
+      />
     </mesh>
   );
 }
@@ -80,9 +126,10 @@ export function VehicleScene() {
     (event: ThreeEvent<PointerEvent>) => {
       const uid = findPartUid(event.object);
       if (!uid) return;
+      const part = useSceneStore.getState().partRegistry.get(uid);
+      if (part?.materialZone === XRAY_BODY_ZONE) return;
       event.stopPropagation();
 
-      const part = useSceneStore.getState().partRegistry.get(uid);
       selectPart(uid);
       console.log("[twin] part selected:", uid, part?.displayName);
 
@@ -105,6 +152,8 @@ export function VehicleScene() {
     (event: ThreeEvent<PointerEvent>) => {
       const uid = findPartUid(event.object);
       if (!uid) return;
+      const part = useSceneStore.getState().partRegistry.get(uid);
+      if (part?.materialZone === XRAY_BODY_ZONE) return;
       event.stopPropagation();
       setHoveredPart(uid);
     },
@@ -120,7 +169,7 @@ export function VehicleScene() {
 
   return (
     <Canvas
-      shadows
+      shadows="percentage"
       dpr={[1, 2]}
       camera={{ position: [...INITIAL_CAMERA_POS], fov: 50 }}
       gl={{ antialias: true, preserveDrawingBuffer: false }}
@@ -130,19 +179,43 @@ export function VehicleScene() {
       <XRayController />
       <ExplodedView />
 
-      <color attach="background" args={["#0a0a0a"]} />
+      <color attach="background" args={[surfaceTokens.base]} />
 
-      <ambientLight intensity={0.4} />
+      <hemisphereLight args={["#d7e7ff", surfaceTokens.base, 0.55]} />
+      <ambientLight intensity={0.5} />
       <directionalLight
-        position={[6, 9, 5]}
-        intensity={1.1}
+        position={[5, 7, 6]}
+        intensity={4.25}
         castShadow
-        shadow-mapSize-width={2048}
-        shadow-mapSize-height={2048}
+        shadow-bias={-0.00008}
+        shadow-camera-left={-5}
+        shadow-camera-right={5}
+        shadow-camera-top={5}
+        shadow-camera-bottom={-5}
+        shadow-camera-near={0.5}
+        shadow-camera-far={18}
+        shadow-mapSize-width={4096}
+        shadow-mapSize-height={4096}
+        shadow-normalBias={0.03}
+        shadow-radius={5}
+      />
+      <directionalLight position={[-4, 3, -5]} intensity={0.35} color="#7dd3fc" />
+      <rectAreaLight
+        color="#ffffff"
+        height={3.5}
+        intensity={5.8}
+        position={[0, 4.5, 4.5]}
+        rotation={[-Math.PI / 3, 0, 0]}
+        width={7}
       />
 
       <Suspense fallback={null}>
-        <Environment preset="studio" />
+        <Environment
+          preset="sunset"
+          resolution={1024}
+          blur={0.3}
+          background={false}
+        />
       </Suspense>
 
       <Suspense fallback={null}>
@@ -160,17 +233,35 @@ export function VehicleScene() {
         )}
       </Suspense>
 
+      <ShowroomContactPool />
+
       <ContactShadows
-        position={[0, -0.51, 0]}
-        opacity={0.45}
-        scale={12}
-        blur={2.4}
-        far={4}
+        position={[0, -0.54, 0]}
+        opacity={0.42}
+        scale={8}
+        blur={3.6}
+        far={3}
       />
 
       <CameraController />
 
-      {isDev && <Stats />}
+      <Grid
+        position={[0, -0.501, 0]}
+        args={[30, 30]}
+        cellSize={0.6}
+        cellThickness={0.5}
+        cellColor="#1a2a2a"
+        sectionSize={3}
+        sectionThickness={1}
+        sectionColor="#0a3a3a"
+        fadeDistance={25}
+        fadeStrength={1}
+        followCamera={false}
+      />
+
+      {/* <ScanPlane /> */}
+
+      {/* {isDev && <Stats />} */}
     </Canvas>
   );
 }

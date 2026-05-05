@@ -18,7 +18,7 @@ export function XRayToggle() {
       onClick={toggleXrayMode}
       className={`rounded-md border px-3 py-2 font-mono text-xs backdrop-blur transition-colors ${
         xrayMode
-          ? "border-cyan-500 bg-cyan-500/15 text-cyan-200"
+          ? "border-[#A8D8FF] bg-[#A8D8FF]/20 font-semibold text-[#A8D8FF]"
           : "border-neutral-800 bg-neutral-900/80 text-neutral-300 hover:border-neutral-600"
       }`}
       aria-pressed={xrayMode}

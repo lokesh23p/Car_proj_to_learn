@@ -113,6 +113,8 @@ docker-compose.override.yml
 .cursor/
 .superpowers/
 .codex/
+.worktrees/
+.playwright-mcp/
 
 # ── blender info ───────────────────────────────────────────
 blender_custom_properties.json
@@ -122,5 +124,16 @@ blender_objects.md
 graphify-out/cache/
 
 BACKEND.md
+ARCHITECTURE.md
+AutoDiag_AFV_ARCHITECTURE.md
+SYSTEM_FLOW.md
+ACE_LOOP_IMPLEMENTATION_CHECKLIST.md
+ACE_REVIEW_WORKFLOW.md
+USER_JOURNEY.md
+USER_JOURNEY.docx
+userjourney.pdf
+
 
 tools/
+.tmp/
+docs/

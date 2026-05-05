@@ -9,10 +9,82 @@ body {
   padding: 0;
   background-color: #000000;
   color: #EBEBEB;
+  color-scheme: dark;
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+* {
+  scrollbar-color: #2B3540 #0B0D10;
+  scrollbar-width: thin;
+}
+
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+*::-webkit-scrollbar-track {
+  background: #0B0D10;
+  border-left: 1px solid #1A2027;
+}
+
+*::-webkit-scrollbar-thumb {
+  min-height: 44px;
+  background: linear-gradient(180deg, #2B3540 0%, #1A2027 100%);
+  border: 2px solid #0B0D10;
+  border-radius: 999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, #06B6D4 0%, #2B3540 100%);
+}
+
+*::-webkit-scrollbar-thumb:active {
+  background: #06B6D4;
+}
+
+*::-webkit-scrollbar-corner {
+  background: #0B0D10;
 }
 
 #__next,
 main {
   height: 100%;
+}
+
+.autodiag-panel-fill > * {
+  width: 100%;
+}
+
+@keyframes critical-alert-slide {
+  from {
+    transform: translateY(-100%);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes critical-alert-shimmer {
+  from {
+    background-position: 220% 0;
+  }
+  to {
+    background-position: -220% 0;
+  }
+}
+
+.animate-critical-alert-slide {
+  animation: critical-alert-slide 250ms ease-out both;
+}
+
+@keyframes xray-pulse {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0.6; }
+}
+
+.animate-xray-pulse {
+  animation: xray-pulse 2s ease-in-out infinite;
 }

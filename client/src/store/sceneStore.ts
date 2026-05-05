@@ -43,6 +43,12 @@ export interface HighlightEntry {
   startedAt: number;
 }
 
+export interface RulOverlayEntry {
+  partUid: string;
+  healthScore: number;
+  confidence: number;
+}
+
 export interface FocusTarget {
   partUid: string;
   zoomLevel: number;
@@ -65,12 +71,17 @@ export type SceneCommand =
   | {
       method: "clear_highlights";
       params: Record<string, never>;
+    }
+  | {
+      method: "show_rul_overlay";
+      params: { estimates: RulOverlayEntry[] };
     };
 
 interface SceneState {
   vehicleId: string | null;
   partRegistry: Map<string, PartEntry>;
   highlights: Map<string, HighlightEntry>;
+  rulOverlays: Map<string, RulOverlayEntry>;
   selectedPartUid: string | null;
   hoveredPartUid: string | null;
   xrayMode: boolean;
@@ -107,6 +118,8 @@ interface SceneState {
     pulseSpeed?: number,
   ) => void;
   clearHighlights: () => void;
+  applyRulOverlay: (estimates: RulOverlayEntry[]) => void;
+  clearRulOverlay: () => void;
   selectPart: (uid: string | null) => void;
   setHoveredPart: (uid: string | null) => void;
   setFocus: (target: FocusTarget | null) => void;
@@ -125,6 +138,7 @@ export const useSceneStore = create<SceneState>((set, get) => ({
   vehicleId: "generic_dev_vehicle",
   partRegistry: new Map(),
   highlights: new Map(),
+  rulOverlays: new Map(),
   selectedPartUid: null,
   hoveredPartUid: null,
   xrayMode: false,
@@ -174,6 +188,13 @@ export const useSceneStore = create<SceneState>((set, get) => ({
 
   clearHighlights: () => set({ highlights: new Map() }),
 
+  applyRulOverlay: (estimates) =>
+    set({
+      rulOverlays: new Map(estimates.map((estimate) => [estimate.partUid, estimate])),
+    }),
+
+  clearRulOverlay: () => set({ rulOverlays: new Map() }),
+
   selectPart: (uid) => set({ selectedPartUid: uid }),
 
   setHoveredPart: (uid) => set({ hoveredPartUid: uid }),
@@ -210,6 +231,7 @@ export const useSceneStore = create<SceneState>((set, get) => ({
       vehicleId: null,
       partRegistry: new Map(),
       highlights: new Map(),
+      rulOverlays: new Map(),
       selectedPartUid: null,
       hoveredPartUid: null,
       xrayMode: false,

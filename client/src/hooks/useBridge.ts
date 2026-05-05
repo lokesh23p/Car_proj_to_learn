@@ -12,6 +12,7 @@ import {
 } from "@/store/sessionStore";
 import {
   useTelemetryStore,
+  type CriticalSensorAlert,
   type PidReading,
   type RulEstimate,
   type RulTrend,
@@ -124,6 +125,63 @@ function normalizeRulEstimates(input: unknown): RulEstimate[] {
   return out;
 }
 
+function normalizeCriticalSensorAlert(input: unknown): CriticalSensorAlert | null {
+  if (!input || typeof input !== "object") return null;
+  const src = input as Record<string, unknown>;
+  const pid = String(src.pid ?? src.id ?? "").trim();
+  if (!pid) return null;
+  const sensorName = String(src.sensor_name ?? src.sensorName ?? pid).trim();
+  const value = Number(src.value);
+  const limit = Number(src.threshold ?? src.limit);
+  if (!Number.isFinite(value) || !Number.isFinite(limit)) return null;
+
+  return {
+    id: String(src.id ?? pid),
+    pid,
+    sensorName,
+    value,
+    unit: String(src.unit ?? ""),
+    limit,
+    band: typeof src.band === "string" ? src.band : undefined,
+    timestamp: Number(src.timestamp ?? Date.now() / 1000),
+  };
+}
+
+function normalizeCriticalSensorAlerts(input: unknown): CriticalSensorAlert[] {
+  if (!Array.isArray(input)) return [];
+  const out: CriticalSensorAlert[] = [];
+  for (const item of input) {
+    const alert = normalizeCriticalSensorAlert(item);
+    if (alert) out.push(alert);
+  }
+  return out;
+}
+
+function normalizeVehicleIdentity(input: unknown): Parameters<
+  ReturnType<typeof useSessionStore.getState>["setVehicleIdentity"]
+>[0] | null {
+  if (!input || typeof input !== "object") return null;
+  const src = input as Record<string, unknown>;
+  const profileId = src.vehicle_profile_id ?? src.vehicleProfileId ?? src.vehicle_id ?? src.vehicleId;
+  const year = src.year ?? src.decoded_year ?? src.decodedYear;
+  return {
+    vin: typeof src.vin === "string" ? src.vin : undefined,
+    profileId: typeof profileId === "string" ? profileId : undefined,
+    make: typeof src.make === "string" ? src.make : undefined,
+    model: typeof src.model === "string" ? src.model : undefined,
+    year:
+      typeof year === "string" || typeof year === "number"
+        ? year
+        : undefined,
+    mileage:
+      typeof src.mileage === "string" || typeof src.mileage === "number"
+        ? src.mileage
+        : typeof src.odometer === "string" || typeof src.odometer === "number"
+          ? src.odometer
+          : undefined,
+  };
+}
+
 /**
  * Send a JSON-RPC 2.0 request over the active bridge socket.
  * Resolves with the matching response or rejects on timeout / disconnect.
@@ -158,22 +216,23 @@ export function sendBridge(
 export function useBridge(): void {
   const setStatus = useSessionStore((s) => s.setConnectionStatus);
   const addMessage = useSessionStore((s) => s.addMessage);
-  const addDiagnosis = useSessionStore((s) => s.addDiagnosis);
   const setDiagnoses = useSessionStore((s) => s.setDiagnoses);
-  const setAssistantMode = useSessionStore((s) => s.setAssistantMode);
   const addDtc = useSessionStore((s) => s.addDtc);
   const setDtcs = useSessionStore((s) => s.setDtcs);
+  const beginScan = useSessionStore((s) => s.beginScan);
   const setScanProgress = useSessionStore((s) => s.setScanProgress);
   const setRequestConfirmation = useSessionStore((s) => s.setRequestConfirmation);
   const setEscalationStatus = useSessionStore((s) => s.setEscalationStatus);
   const setWorkflow = useSessionStore((s) => s.setWorkflow);
   const setWorkflowDiagnosisId = useSessionStore((s) => s.setWorkflowDiagnosisId);
   const updateDiagnosisStatus = useSessionStore((s) => s.updateDiagnosisStatus);
+  const setVehicleIdentity = useSessionStore((s) => s.setVehicleIdentity);
   const queueCommand = useSceneStore((s) => s.queueCommand);
   const highlightParts = useSceneStore((s) => s.highlightParts);
   const setPid = useTelemetryStore((s) => s.setPid);
   const setPidValues = useTelemetryStore((s) => s.setPidValues);
   const setAnomalyFlags = useTelemetryStore((s) => s.setAnomalyFlags);
+  const setCriticalAlerts = useTelemetryStore((s) => s.setCriticalAlerts);
   const setRulEstimates = useTelemetryStore((s) => s.setRulEstimates);
   const addAnomaly = useTelemetryStore((s) => s.addAnomaly);
 
@@ -205,7 +264,6 @@ export function useBridge(): void {
           return prev?.status ? { ...d, status: prev.status } : d;
         });
         setDiagnoses(merged);
-        setAssistantMode("diagnoses");
         const primary = incoming[0];
         const uids =
           primary.affectedPartUids ??
@@ -215,7 +273,7 @@ export function useBridge(): void {
         }
       }
     },
-    [addMessage, setDiagnoses, setAssistantMode, highlightParts],
+    [addMessage, setDiagnoses, highlightParts],
   );
 
   const queueSceneCommand = useCallback(
@@ -302,6 +360,10 @@ export function useBridge(): void {
         // covered by server-push, i.e. clearing the progress spinner.
         if (resultMethod === "scan_request") {
           setScanProgress(null);
+          const vehicle = normalizeVehicleIdentity(result.vehicle);
+          if (vehicle) setVehicleIdentity(vehicle);
+          const setVehicle = normalizeVehicleIdentity(result.set_vehicle);
+          if (setVehicle) setVehicleIdentity(setVehicle);
         }
 
         const resolver = pending.get(data.id)!;
@@ -377,12 +439,9 @@ export function useBridge(): void {
         }
         case "scan_complete": {
           setScanProgress(null);
-          if (Array.isArray(params.dtcs) && params.dtcs.length > 0) {
-            setDtcs(normalizeDtcList(params.dtcs));
-          }
-          if (useSessionStore.getState().diagnoses.length > 0) {
-            setAssistantMode("diagnoses");
-          }
+          const vehicle = normalizeVehicleIdentity(params.vehicle);
+          if (vehicle) setVehicleIdentity(vehicle);
+          setDtcs(normalizeDtcList(params.dtcs));
           const count = Array.isArray(params.dtcs) ? params.dtcs.length : 0;
           addMessage({
             id: `m-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -412,6 +471,7 @@ export function useBridge(): void {
           if (Array.isArray(params.anomaly_flags)) {
             setAnomalyFlags(params.anomaly_flags as string[]);
           }
+          setCriticalAlerts(normalizeCriticalSensorAlerts(params.critical_alert_details));
           // Push a system chat message for each newly-critical PID
           if (Array.isArray(params.critical_alerts)) {
             for (const alert of params.critical_alerts as string[]) {
@@ -434,7 +494,11 @@ export function useBridge(): void {
           break;
         }
         case "scan_progress": {
-          setScanProgress(String(params.status ?? ""));
+          const status = String(params.status ?? "");
+          if (status === "Connecting...") {
+            beginScan();
+          }
+          setScanProgress(status);
           break;
         }
         case "manual_ingested": {
@@ -452,13 +516,18 @@ export function useBridge(): void {
             : [];
           const sequenceId =
             typeof params.sequence_id === "string" ? params.sequence_id : null;
+          const activeStep =
+            typeof params.active_step === "number" ? params.active_step : undefined;
           const diagnosisId =
             typeof params.diagnosis_id === "string" && params.diagnosis_id
               ? params.diagnosis_id
-              : null;
+              : (useSessionStore.getState().diagnoses[0]?.id ?? null);
           if (steps.length > 0) {
-            setWorkflow(steps, sequenceId);
-            if (diagnosisId) setWorkflowDiagnosisId(diagnosisId);
+            setWorkflow(steps, sequenceId, activeStep);
+            if (diagnosisId) {
+              setWorkflowDiagnosisId(diagnosisId);
+              updateDiagnosisStatus(diagnosisId, "in_repair");
+            }
           }
           break;
         }
@@ -492,10 +561,11 @@ export function useBridge(): void {
     },
     [
       queueCommand, highlightParts,
-      addMessage, addDiagnosis, setDiagnoses, setAssistantMode, addDtc, setDtcs,
+      addMessage, setDiagnoses, addDtc, setDtcs,
+      beginScan,
       setScanProgress, setRequestConfirmation, setEscalationStatus,
-      setWorkflow, setWorkflowDiagnosisId, updateDiagnosisStatus,
-      setPid, setPidValues, setAnomalyFlags, setRulEstimates, addAnomaly,
+      setWorkflow, setWorkflowDiagnosisId, updateDiagnosisStatus, setVehicleIdentity,
+      setPid, setPidValues, setAnomalyFlags, setCriticalAlerts, setRulEstimates, addAnomaly,
       applyAiResponse,
       queueSceneCommand,
     ],

@@ -42,6 +42,7 @@ from langgraph.graph import END, StateGraph
 
 from backend.agents.diagnostic_agent import DiagnosticAgent
 from backend.agents.knowledge_agent import KnowledgeAgent
+from backend.agents.rul_agent import RulAgent
 from backend.agents.scan_agent import ScanAgent
 from backend.agents.sensor_agent import SensorAgent
 from backend.agents.supervisor_agent import SupervisorAgent
@@ -59,6 +60,7 @@ SPECIALISTS: tuple[str, ...] = (
     "troubleshoot",
     "sensor",
     "knowledge",
+    "rul",
 )
 NODE_NAMES: tuple[str, ...] = ("supervisor", *SPECIALISTS)
 
@@ -133,6 +135,9 @@ def build_diagnostic_engine(
         agents = _default_agents(
             llm_router=llm_router, tools=tools, kg_weights=kg_weights
         )
+    else:
+        agents = dict(agents)
+        agents.setdefault("rul", RulAgent(llm=None, tools=tools))
     _assert_agent_set(agents)
 
     checkpointer = checkpointer or MemorySaver()
@@ -183,6 +188,7 @@ def _default_agents(
         "troubleshoot": TroubleshootAgent(llm=llm_router, tools=tools),
         "sensor": SensorAgent(llm=llm_router, tools=tools),
         "knowledge": KnowledgeAgent(llm=llm_router, tools=tools),
+        "rul": RulAgent(llm=None, tools=tools),
     }
 
 

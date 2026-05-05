@@ -1,0 +1,249 @@
+# AutoDiag vehicle profile — generic development sedan
+#
+# Used by the sensor agent and threshold-based anomaly checks. PIDs follow
+# the SAE J1979 Mode 01 catalog; thresholds reflect broadly typical
+# gasoline compact/midsize sedan operating ranges for development and
+# simulator use. Values that fall outside `nominal_*` but within `warning_*`
+# raise a YELLOW flag; values outside `warning_*` raise RED.
+#
+# Threshold semantics:
+#   nominal_min / nominal_max  — expected operating range, no alert
+#   warning_high / warning_low — yellow alert, technician should investigate
+#   critical_high / critical_low — red alert, possible hardware damage
+
+profile_id: generic_dev_vehicle
+schema_version: 1
+
+make: Generic
+model: DevSedan
+year_range: [2020, 2030]
+generation: dev
+trim_variants: [Development Sedan]
+
+vin_patterns:
+  - ".*"
+vin_pattern_priority: 50
+
+obd_protocol: CAN_500KBPS
+obd_protocol_iso: ISO_15765_4
+default_ecu_address: "7E0"
+response_address: "7E8"
+
+asset:
+  glb: client/public/assets/vehicles/generic_dev_vehicle/vehicle.glb
+  vehicle_profile: client/public/assets/vehicles/generic_dev_vehicle/vehicle_profile.yaml
+  dtc_mesh_map: client/public/assets/vehicles/generic_dev_vehicle/dtc_mesh_map.json
+  disassembly_sequences: client/public/assets/vehicles/generic_dev_vehicle/disassembly_sequences.json
+
+# ─────────────────────────────────────────────────────── sensor thresholds
+
+sensor_thresholds:
+
+  coolant_temp:
+    pid: "05"
+    name: Engine Coolant Temperature
+    unit: "°C"
+    nominal_min: 70
+    nominal_max: 105
+    warning_high: 115
+    critical_high: 120
+    warning_low: 55
+    critical_low: 30
+
+  rpm:
+    pid: "0C"
+    name: Engine RPM
+    unit: rpm
+    nominal_min: 600
+    nominal_max: 6500
+    warning_high: 7000
+    critical_high: 7500
+    warning_low: 500
+    critical_low: 400
+
+  intake_temp:
+    pid: "0F"
+    name: Intake Air Temperature
+    unit: "°C"
+    nominal_min: -20
+    nominal_max: 55
+    warning_high: 65
+    critical_high: 75
+    warning_low: -30
+    critical_low: -40
+
+  throttle_pos:
+    pid: "11"
+    name: Throttle Position
+    unit: "%"
+    nominal_min: 0
+    nominal_max: 100
+    warning_high: 100
+    critical_high:
+    warning_low: 0
+    critical_low:
+
+  maf_flow:
+    pid: "10"
+    name: MAF Air Flow Rate
+    unit: g/s
+    nominal_min: 2.0
+    nominal_max: 120.0
+    warning_high: 140.0
+    critical_high: 160.0
+    warning_low: 1.5
+    critical_low: 0.5
+
+  fuel_pressure:
+    pid: "0A"
+    name: Fuel Gauge Pressure
+    unit: kPa
+    nominal_min: 270
+    nominal_max: 400
+    warning_high: 430
+    critical_high: 450
+    warning_low: 240
+    critical_low: 200
+
+  o2_voltage_b1s1:
+    pid: "14"
+    name: O2 Sensor Voltage (Bank 1, Sensor 1)
+    unit: V
+    nominal_min: 0.10
+    nominal_max: 0.90
+    warning_high: 0.95
+    critical_high:
+    warning_low: 0.05
+    critical_low:
+
+  o2_voltage_b1s2:
+    pid: "15"
+    name: O2 Sensor Voltage (Bank 1, Sensor 2)
+    unit: V
+    nominal_min: 0.50
+    nominal_max: 0.90
+    warning_high: 0.95
+    critical_high:
+    warning_low: 0.40
+    critical_low:
+
+  timing_advance:
+    pid: "0E"
+    name: Timing Advance
+    unit: "° BTC"
+    nominal_min: 0
+    nominal_max: 35
+    warning_high: 42
+    critical_high: 50
+    warning_low: -5
+    critical_low: -10
+
+  engine_load:
+    pid: "04"
+    name: Calculated Engine Load
+    unit: "%"
+    nominal_min: 10
+    nominal_max: 85
+    warning_high: 95
+    critical_high: 100
+    warning_low: 5
+    critical_low:
+
+  short_fuel_trim_b1:
+    pid: "06"
+    name: Short Term Fuel Trim (Bank 1)
+    unit: "%"
+    nominal_min: -10
+    nominal_max: 10
+    warning_high: 15
+    critical_high: 20
+    warning_low: -15
+    critical_low: -20
+
+  long_fuel_trim_b1:
+    pid: "07"
+    name: Long Term Fuel Trim (Bank 1)
+    unit: "%"
+    nominal_min: -10
+    nominal_max: 10
+    warning_high: 15
+    critical_high: 20
+    warning_low: -15
+    critical_low: -20
+
+  vehicle_speed:
+    pid: "0D"
+    name: Vehicle Speed
+    unit: km/h
+    nominal_min: 0
+    nominal_max: 180
+    warning_high: 200
+    critical_high: 220
+    warning_low: 0
+    critical_low:
+
+  battery_voltage:
+    pid: "42"
+    name: Control Module Voltage
+    unit: V
+    nominal_min: 12.0
+    nominal_max: 14.8
+    warning_high: 15.2
+    critical_high: 16.0
+    warning_low: 11.5
+    critical_low: 10.5
+
+  catalyst_temp_b1s1:
+    pid: "3C"
+    name: Catalyst Temperature (Bank 1, Sensor 1)
+    unit: "°C"
+    nominal_min: 400
+    nominal_max: 850
+    warning_high: 950
+    critical_high: 1000
+    warning_low: 300
+    critical_low: 200
+
+  evap_pressure:
+    pid: "32"
+    name: EVAP System Vapor Pressure
+    unit: Pa
+    nominal_min: -250
+    nominal_max: 250
+    warning_high: 500
+    critical_high: 700
+    warning_low: -500
+    critical_low: -700
+
+# ─────────────────────────────────────────────────────────── supported PIDs
+
+supported_pids:
+  - { pid: "04", name: engine_load,        unit: "%"   }
+  - { pid: "05", name: coolant_temp,       unit: "°C"  }
+  - { pid: "06", name: short_fuel_trim_b1, unit: "%"   }
+  - { pid: "07", name: long_fuel_trim_b1,  unit: "%"   }
+  - { pid: "0A", name: fuel_pressure,      unit: kPa   }
+  - { pid: "0B", name: intake_map,         unit: kPa   }
+  - { pid: "0C", name: rpm,                unit: rpm   }
+  - { pid: "0D", name: vehicle_speed,      unit: km/h  }
+  - { pid: "0E", name: timing_advance,     unit: "°"   }
+  - { pid: "0F", name: intake_temp,        unit: "°C"  }
+  - { pid: "10", name: maf_flow,           unit: g/s   }
+  - { pid: "11", name: throttle_pos,       unit: "%"   }
+  - { pid: "14", name: o2_voltage_b1s1,    unit: V     }
+  - { pid: "15", name: o2_voltage_b1s2,    unit: V     }
+  - { pid: "1F", name: run_time,           unit: s     }
+  - { pid: "21", name: distance_with_mil,  unit: km    }
+  - { pid: "2F", name: fuel_level,         unit: "%"   }
+  - { pid: "32", name: evap_pressure,      unit: kPa   }
+  - { pid: "33", name: baro_pressure,      unit: kPa   }
+  - { pid: "3C", name: catalyst_temp_b1s1, unit: "°C"  }
+  - { pid: "42", name: battery_voltage,    unit: V     }
+  - { pid: "46", name: ambient_temp,       unit: "°C"  }
+  - { pid: "5C", name: oil_temp,           unit: "°C"  }
+
+# ───────────────────────────────────────────────────────── vehicle basics
+
+fuel_type: gasoline
+cylinders: 4
+displacement_cc: 1800

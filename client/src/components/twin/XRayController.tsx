@@ -6,6 +6,7 @@ import * as THREE from "three";
 import { useSceneStore } from "@/store/sceneStore";
 
 import { createXRayMaterial } from "./XRayMaterial";
+import { OPAQUE_INTERNAL_ZONE, XRAY_BODY_ZONE } from "./partMeshes";
 
 interface XRaySwap {
   // Optional: undefined when meshRef is an Object3D group with no material.
@@ -64,7 +65,7 @@ export function XRayController() {
       for (const [uid, part] of partRegistry) {
         if (swaps.has(uid)) continue;
         const zone = part.materialZone;
-        if (zone !== "xray_body" && zone !== "opaque_internal") continue;
+        if (zone !== XRAY_BODY_ZONE && zone !== OPAQUE_INTERNAL_ZONE) continue;
 
         const meshObj = part.meshRef as THREE.Mesh;
         const isMesh = meshObj instanceof THREE.Mesh;
@@ -79,7 +80,7 @@ export function XRayController() {
         let originalMat: THREE.Material | THREE.Material[] | undefined;
         if (baseMat) {
           applied =
-            zone === "xray_body"
+            zone === XRAY_BODY_ZONE
               ? createXRayMaterial()
               : makeOpaqueInternalMaterial(baseMat);
           originalMat = meshObj.material;
@@ -91,7 +92,7 @@ export function XRayController() {
           const childBase = Array.isArray(child.material) ? child.material[0] : child.material;
           if (!childBase) continue;
           const childApplied =
-            zone === "xray_body"
+            zone === XRAY_BODY_ZONE
               ? createXRayMaterial()
               : makeOpaqueInternalMaterial(childBase);
           childSwaps.push({ mesh: child, applied: childApplied, original: child.material });

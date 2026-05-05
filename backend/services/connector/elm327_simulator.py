@@ -62,8 +62,7 @@ _DTC_CATALOG_PATH = Path(__file__).with_name("dtc_catalog.json")
 _DTC_RE = re.compile(r"^[PCBU][0-3][0-9A-F]{3}$")
 _SYSTEM_BASE = {"P": 0, "C": 4, "B": 8, "U": 12}
 
-_DEFAULT_ACTIVE_STORED = ["P0101", "P0230", "P0520"]
-_DEFAULT_ACTIVE_PENDING = ["P0230"]
+_DEFAULT_PRESET_ID = "default_confidence"
 
 
 # ── PID metadata used by read_live_pids ─────────────────────────────────────
@@ -143,7 +142,11 @@ def _build_mode_dtc_response(mode_response: int, codes: list[str]) -> str:
     return " ".join(parts)
 
 
-def _load_dtc_catalog() -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+def _load_dtc_catalog() -> tuple[
+    list[dict[str, Any]],
+    dict[str, dict[str, Any]],
+    list[dict[str, Any]],
+]:
     """Load and validate the simulator DTC catalog JSON."""
     payload = json.loads(_DTC_CATALOG_PATH.read_text(encoding="utf-8-sig"))
     if not isinstance(payload, dict):
@@ -184,7 +187,76 @@ def _load_dtc_catalog() -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]
         out.append(record)
         by_code[code] = record
 
-    return out, by_code
+    presets = _load_dtc_presets(payload.get("presets", []), by_code)
+    return out, by_code, presets
+
+
+def _load_dtc_presets(
+    raw: Any,
+    dtc_meta_by_code: dict[str, dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Normalize and validate curated simulator DTC presets."""
+    if not isinstance(raw, list):
+        raise ValueError("dtc_catalog.json field 'presets' must be an array")
+
+    out: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+
+        preset_id = str(item.get("id") or "").strip()
+        if not preset_id:
+            raise ValueError("DTC preset is missing id")
+        if preset_id in seen_ids:
+            raise ValueError(f"Duplicate DTC preset id: {preset_id}")
+        seen_ids.add(preset_id)
+
+        raw_selection = item.get("selection", [])
+        if not isinstance(raw_selection, list) or not raw_selection:
+            raise ValueError(f"DTC preset '{preset_id}' selection must be a non-empty array")
+
+        selection: list[dict[str, Any]] = []
+        seen_codes: set[str] = set()
+        for entry in raw_selection:
+            if not isinstance(entry, dict):
+                continue
+            code = _normalize_dtc_code(str(entry.get("code") or ""))
+            if code not in dtc_meta_by_code:
+                raise ValueError(f"DTC preset '{preset_id}' references unknown DTC '{code}'")
+            if code in seen_codes:
+                raise ValueError(f"DTC preset '{preset_id}' contains duplicate DTC '{code}'")
+            seen_codes.add(code)
+
+            statuses_raw = entry.get("statuses", [])
+            if not isinstance(statuses_raw, list) or not statuses_raw:
+                raise ValueError(f"DTC preset '{preset_id}' DTC '{code}' statuses must be non-empty")
+
+            statuses: list[str] = []
+            for status in statuses_raw:
+                status_u = str(status or "").strip().lower()
+                if status_u not in {"stored", "pending"}:
+                    raise ValueError(
+                        f"DTC preset '{preset_id}' DTC '{code}' has invalid status '{status}'"
+                    )
+                if status_u not in statuses:
+                    statuses.append(status_u)
+
+            selection.append({"code": code, "statuses": statuses})
+
+        out.append(
+            {
+                "id": preset_id,
+                "label": str(item.get("label") or preset_id),
+                "description": str(item.get("description") or ""),
+                "confidence_hint": str(item.get("confidence_hint") or ""),
+                "selection": selection,
+            }
+        )
+
+    if not any(row["id"] == _DEFAULT_PRESET_ID for row in out):
+        raise ValueError(f"DTC presets must include '{_DEFAULT_PRESET_ID}'")
+    return out
 
 
 class ELM327Simulator(ELM327Client):
@@ -209,10 +281,10 @@ class ELM327Simulator(ELM327Client):
         self._fault_mode: str | None = None
         self._fault_start: float = 0.0
 
-        self._dtc_catalog, self._dtc_meta_by_code = _load_dtc_catalog()
+        self._dtc_catalog, self._dtc_meta_by_code, self._dtc_presets = _load_dtc_catalog()
         self._active_stored: list[str] = []
         self._active_pending: list[str] = []
-        self.replace_active_dtcs(_DEFAULT_ACTIVE_STORED, _DEFAULT_ACTIVE_PENDING)
+        self.reset_active_dtcs()
 
     # ── DTC catalog + active selection ─────────────────────────────────────
 
@@ -220,12 +292,43 @@ class ELM327Simulator(ELM327Client):
         """Return a copy of the static DTC catalog (no active flags)."""
         return [dict(row) for row in self._dtc_catalog]
 
+    def get_dtc_presets(self) -> list[dict[str, Any]]:
+        """Return curated simulator DTC presets."""
+        return [
+            {
+                **row,
+                "selection": [
+                    {"code": item["code"], "statuses": list(item["statuses"])}
+                    for item in row["selection"]
+                ],
+            }
+            for row in self._dtc_presets
+        ]
+
     def get_active_dtcs(self) -> dict[str, list[str]]:
         """Return active DTCs grouped by OBD status."""
         return {
             "stored": list(self._active_stored),
             "pending": list(self._active_pending),
         }
+
+    def get_active_preset_id(self) -> str | None:
+        """Return the selected preset id when active DTCs exactly match one."""
+        active_stored = set(self._active_stored)
+        active_pending = set(self._active_pending)
+        for preset in self._dtc_presets:
+            stored: set[str] = set()
+            pending: set[str] = set()
+            for item in preset["selection"]:
+                code = str(item["code"])
+                statuses = set(item["statuses"])
+                if "stored" in statuses:
+                    stored.add(code)
+                if "pending" in statuses:
+                    pending.add(code)
+            if stored == active_stored and pending == active_pending:
+                return str(preset["id"])
+        return None
 
     def get_dtc_catalog_with_active(self) -> list[dict[str, Any]]:
         """Return catalog entries decorated with active runtime selection."""
@@ -282,10 +385,17 @@ class ELM327Simulator(ELM327Client):
 
     def reset_active_dtcs(self) -> dict[str, list[str]]:
         """Reset runtime DTC selection to simulator defaults."""
-        return self.replace_active_dtcs(
-            _DEFAULT_ACTIVE_STORED,
-            _DEFAULT_ACTIVE_PENDING,
-        )
+        default = next(row for row in self._dtc_presets if row["id"] == _DEFAULT_PRESET_ID)
+        stored: list[str] = []
+        pending: list[str] = []
+        for item in default["selection"]:
+            code = str(item["code"])
+            statuses = set(item["statuses"])
+            if "stored" in statuses:
+                stored.append(code)
+            if "pending" in statuses:
+                pending.append(code)
+        return self.replace_active_dtcs(stored, pending)
 
     def toggle_dtc(self, code: str, status: str, enabled: bool) -> dict[str, list[str]]:
         """Toggle one code ON/OFF for a given status bucket."""

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import json
 
 import pytest
 
@@ -13,6 +14,7 @@ from backend.services.connector.elm327_client import (
 from backend.services.connector.elm327_simulator import (
     SIM_VIN,
     ELM327Simulator,
+    _load_dtc_catalog,
 )
 
 
@@ -99,6 +101,94 @@ def test_catalog_with_active_flags_contains_default_codes(sim: ELM327Simulator) 
     assert p0230 is not None
     assert p0101["active_statuses"] == ["stored"]
     assert p0230["active_statuses"] == ["stored", "pending"]
+
+
+def test_catalog_exposes_presets_and_default_active_preset(sim: ELM327Simulator) -> None:
+    presets = sim.get_dtc_presets()
+    default = next((row for row in presets if row["id"] == "default_confidence"), None)
+
+    assert default is not None
+    assert default["label"] == "Default Confidence"
+    assert default["selection"] == [
+        {"code": "P0101", "statuses": ["stored"]},
+        {"code": "P0230", "statuses": ["stored", "pending"]},
+        {"code": "P0520", "statuses": ["stored"]},
+    ]
+    assert sim.get_active_preset_id() == "default_confidence"
+
+
+def test_active_preset_id_tracks_preset_selection(sim: ELM327Simulator) -> None:
+    sim.replace_active_dtcs(["P0300"], ["P0301", "P0171"])
+    assert sim.get_active_preset_id() == "misfire_lean"
+
+    sim.replace_active_dtcs(["P0171"], ["P0300"])
+    assert sim.get_active_preset_id() is None
+
+
+def test_catalog_loader_rejects_preset_unknown_code(monkeypatch: pytest.MonkeyPatch) -> None:
+    payload = json.dumps(
+        {
+            "version": 1,
+            "dtcs": [
+                {
+                    "code": "P0101",
+                    "description": "Mass Air Flow Sensor Range/Performance",
+                    "severity": "medium",
+                    "default_status": "stored",
+                    "tags": [],
+                }
+            ],
+            "presets": [
+                {
+                    "id": "bad",
+                    "label": "Bad",
+                    "description": "Bad preset",
+                    "confidence_hint": "Invalid",
+                    "selection": [{"code": "P0123", "statuses": ["stored"]}],
+                }
+            ],
+        }
+    )
+    monkeypatch.setattr(
+        "pathlib.Path.read_text",
+        lambda self, encoding=None: payload,
+    )
+
+    with pytest.raises(ValueError, match="unknown DTC"):
+        _load_dtc_catalog()
+
+
+def test_catalog_loader_rejects_preset_invalid_status(monkeypatch: pytest.MonkeyPatch) -> None:
+    payload = json.dumps(
+        {
+            "version": 1,
+            "dtcs": [
+                {
+                    "code": "P0101",
+                    "description": "Mass Air Flow Sensor Range/Performance",
+                    "severity": "medium",
+                    "default_status": "stored",
+                    "tags": [],
+                }
+            ],
+            "presets": [
+                {
+                    "id": "bad",
+                    "label": "Bad",
+                    "description": "Bad preset",
+                    "confidence_hint": "Invalid",
+                    "selection": [{"code": "P0101", "statuses": ["permanent"]}],
+                }
+            ],
+        }
+    )
+    monkeypatch.setattr(
+        "pathlib.Path.read_text",
+        lambda self, encoding=None: payload,
+    )
+
+    with pytest.raises(ValueError, match="invalid status"):
+        _load_dtc_catalog()
 
 
 def test_read_dtcs_handles_no_data(

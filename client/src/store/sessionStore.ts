@@ -3,6 +3,7 @@ import { create } from "zustand";
 export type ConnectionStatus = "disconnected" | "connecting" | "connected" | "error";
 export type DtcSeverity = "critical" | "high" | "medium" | "low";
 export type DtcStatus = "stored" | "pending" | "permanent";
+export type DiagnosisStatus = "active" | "in_repair" | "resolved" | "rejected";
 
 /** One step from the troubleshoot agent's repair plan. */
 export interface RepairStep {
@@ -14,6 +15,15 @@ export interface RepairStep {
   estimated_minutes: number;
   part_uids: string[];
   "3d_action": string;
+  outcome_details?: string | null;
+  blocked?: boolean;
+  replanned_from_step?: number;
+  replan_reason?: string;
+  motion?: Array<{
+    part_uid: string;
+    removal_axis: [number, number, number];
+    explosion_distance: number;
+  }>;
   outcome: string | null;
 }
 
@@ -46,6 +56,7 @@ export interface Diagnosis {
   safetyCritical?: boolean;
   affectedPartUids?: string[];
   severity?: DtcSeverity;
+  status?: DiagnosisStatus;
 }
 
 export interface ConfirmationAlternative {
@@ -65,6 +76,10 @@ interface SessionState {
   sessionId: string;
   vin: string | null;
   vehicleProfileId: string | null;
+  vehicleMake?: string;
+  vehicleModel?: string;
+  vehicleYear?: string;
+  vehicleMileage?: string;
   messages: ChatMessage[];
   dtcs: DetectedDTC[];
   diagnoses: Diagnosis[];
@@ -79,10 +94,20 @@ interface SessionState {
   activeRepairStep: number;
   isWorkflowActive: boolean;
   workflowSequenceId: string | null;
+  /** Which diagnosis triggered the current workflow. */
+  workflowDiagnosisId: string | null;
 
   setSessionId: (id: string) => void;
   setVin: (vin: string) => void;
   setVehicleProfileId: (id: string) => void;
+  setVehicleIdentity: (vehicle: {
+    vin?: string | null;
+    profileId?: string | null;
+    make?: string;
+    model?: string;
+    year?: string | number;
+    mileage?: string | number;
+  }) => void;
   addMessage: (m: ChatMessage) => void;
   addDtc: (dtc: DetectedDTC) => void;
   setDtcs: (dtcs: DetectedDTC[]) => void;
@@ -92,8 +117,10 @@ interface SessionState {
   setScanProgress: (progress: string | null) => void;
   setRequestConfirmation: (req: ConfirmationRequest | null) => void;
   setEscalationStatus: (status: string | null) => void;
+  /** Begin a fresh scan while preserving long-lived session context. */
+  beginScan: () => void;
   /** Start the workflow with the given steps and sequence ID. */
-  setWorkflow: (steps: RepairStep[], sequenceId: string | null) => void;
+  setWorkflow: (steps: RepairStep[], sequenceId: string | null, activeStep?: number) => void;
   /** Advance to the next step. If already on the last step, marks complete. */
   advanceStep: () => void;
   /** Retreat to the previous step. No-op at step 1. */
@@ -102,6 +129,10 @@ interface SessionState {
   updateStepOutcome: (index: number, outcome: string) => void;
   /** Clear the workflow panel (after completion or dismiss). */
   clearWorkflow: () => void;
+  /** Update the lifecycle status of a specific diagnosis. */
+  updateDiagnosisStatus: (id: string, status: DiagnosisStatus) => void;
+  /** Pin which diagnosis triggered the active workflow. */
+  setWorkflowDiagnosisId: (id: string | null) => void;
   reset: () => void;
 }
 
@@ -112,6 +143,10 @@ export const useSessionStore = create<SessionState>((set) => ({
   sessionId: newSessionId(),
   vin: null,
   vehicleProfileId: null,
+  vehicleMake: "",
+  vehicleModel: "",
+  vehicleYear: "",
+  vehicleMileage: "",
   messages: [],
   dtcs: [],
   diagnoses: [],
@@ -124,10 +159,22 @@ export const useSessionStore = create<SessionState>((set) => ({
   activeRepairStep: 0,
   isWorkflowActive: false,
   workflowSequenceId: null,
+  workflowDiagnosisId: null,
 
   setSessionId: (id) => set({ sessionId: id }),
   setVin: (vin) => set({ vin }),
   setVehicleProfileId: (id) => set({ vehicleProfileId: id }),
+  setVehicleIdentity: (vehicle) =>
+    set((s) => ({
+      vin: vehicle.vin ?? s.vin,
+      vehicleProfileId: vehicle.profileId ?? s.vehicleProfileId,
+      vehicleMake: vehicle.make ?? s.vehicleMake,
+      vehicleModel: vehicle.model ?? s.vehicleModel,
+      vehicleYear:
+        vehicle.year === undefined ? s.vehicleYear : String(vehicle.year),
+      vehicleMileage:
+        vehicle.mileage === undefined ? s.vehicleMileage : String(vehicle.mileage),
+    })),
   addMessage: (m) => set((s) => ({ messages: [...s.messages, m] })),
   addDtc: (dtc) => set((s) => ({ dtcs: [...s.dtcs, dtc] })),
   setDtcs: (dtcs) => set({ dtcs }),
@@ -137,11 +184,23 @@ export const useSessionStore = create<SessionState>((set) => ({
   setScanProgress: (progress) => set({ scanProgress: progress }),
   setRequestConfirmation: (req) => set({ requestConfirmation: req }),
   setEscalationStatus: (status) => set({ escalationStatus: status }),
+  beginScan: () =>
+    set({
+      dtcs: [],
+      diagnoses: [],
+      requestConfirmation: null,
+      escalationStatus: null,
+      repairSteps: [],
+      activeRepairStep: 0,
+      isWorkflowActive: false,
+      workflowSequenceId: null,
+      workflowDiagnosisId: null,
+    }),
 
-  setWorkflow: (steps, sequenceId) =>
+  setWorkflow: (steps, sequenceId, activeStep) =>
     set({
       repairSteps: steps,
-      activeRepairStep: steps.length > 0 ? 1 : 0,
+      activeRepairStep: steps.length > 0 ? activeStep ?? 1 : 0,
       isWorkflowActive: steps.length > 0,
       workflowSequenceId: sequenceId,
     }),
@@ -172,13 +231,27 @@ export const useSessionStore = create<SessionState>((set) => ({
       activeRepairStep: 0,
       isWorkflowActive: false,
       workflowSequenceId: null,
+      workflowDiagnosisId: null,
     }),
+
+  updateDiagnosisStatus: (id, status) =>
+    set((s) => ({
+      diagnoses: s.diagnoses.map((d) =>
+        d.id === id ? { ...d, status } : d,
+      ),
+    })),
+
+  setWorkflowDiagnosisId: (id) => set({ workflowDiagnosisId: id }),
 
   reset: () =>
     set({
       sessionId: newSessionId(),
       vin: null,
       vehicleProfileId: null,
+      vehicleMake: "",
+      vehicleModel: "",
+      vehicleYear: "",
+      vehicleMileage: "",
       messages: [],
       dtcs: [],
       diagnoses: [],
@@ -189,6 +262,6 @@ export const useSessionStore = create<SessionState>((set) => ({
       activeRepairStep: 0,
       isWorkflowActive: false,
       workflowSequenceId: null,
+      workflowDiagnosisId: null,
     }),
 }));
-

@@ -25,6 +25,31 @@ export interface AnomalyFlag {
   timestamp: number;
 }
 
+export interface CriticalSensorAlert {
+  id: string;
+  pid: string;
+  sensorName: string;
+  value: number;
+  unit: string;
+  limit: number;
+  band?: string;
+  timestamp: number;
+}
+
+export type RulTrend = "stable" | "degrading" | "critical" | "insufficient_data";
+
+export interface RulEstimate {
+  partUid: string;
+  component: string;
+  subsystem: string;
+  healthScore: number;
+  rulHours: number;
+  confidence: number;
+  degradationTrend: RulTrend;
+  nextServiceRecommendation: string;
+  model: string;
+}
+
 interface TelemetryState {
   /** Latest reading per PID key. */
   livePids: Map<string, PidReading>;
@@ -36,11 +61,17 @@ interface TelemetryState {
   anomalyFlags: string[];
   /** Structured anomaly flags from the sensor agent. */
   anomalies: AnomalyFlag[];
+  /** Current critical threshold alerts from the live stream. */
+  criticalAlerts: CriticalSensorAlert[];
+  /** Backend-owned Remaining Useful Life estimates. */
+  rulEstimates: RulEstimate[];
 
   setPid: (reading: PidReading) => void;
   /** Bulk-update from a streaming update_sensors event. */
   setPidValues: (pids: PidReading[]) => void;
   setAnomalyFlags: (flags: string[]) => void;
+  setCriticalAlerts: (alerts: CriticalSensorAlert[]) => void;
+  setRulEstimates: (estimates: RulEstimate[]) => void;
   addAnomaly: (flag: AnomalyFlag) => void;
   clearAnomalies: () => void;
   reset: () => void;
@@ -61,6 +92,8 @@ export const useTelemetryStore = create<TelemetryState>((set) => ({
   history: [],
   anomalyFlags: [],
   anomalies: [],
+  criticalAlerts: [],
+  rulEstimates: [],
 
   setPid: (reading) =>
     set((s) => {
@@ -103,10 +136,22 @@ export const useTelemetryStore = create<TelemetryState>((set) => ({
 
   setAnomalyFlags: (flags) => set({ anomalyFlags: flags }),
 
+  setCriticalAlerts: (alerts) => set({ criticalAlerts: alerts }),
+
+  setRulEstimates: (estimates) => set({ rulEstimates: estimates }),
+
   addAnomaly: (flag) => set((s) => ({ anomalies: [...s.anomalies, flag] })),
 
-  clearAnomalies: () => set({ anomalies: [], anomalyFlags: [] }),
+  clearAnomalies: () => set({ anomalies: [], anomalyFlags: [], criticalAlerts: [] }),
 
   reset: () =>
-    set({ livePids: new Map(), pidHistory: {}, history: [], anomalyFlags: [], anomalies: [] }),
+    set({
+      livePids: new Map(),
+      pidHistory: {},
+      history: [],
+      anomalyFlags: [],
+      anomalies: [],
+      criticalAlerts: [],
+      rulEstimates: [],
+    }),
 }));

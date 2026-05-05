@@ -2,6 +2,7 @@
 
 import { useSessionStore, type ConfirmationAlternative } from "@/store/sessionStore";
 import { sendBridge } from "@/hooks/useBridge";
+import { surfaceTokens } from "@/styles/tokens";
 
 // ── Alternative card ─────────────────────────────────────────────────────────
 
@@ -137,7 +138,13 @@ export function ConfirmationGate() {
   return (
     /* Full-screen scrim — pointer-events-auto so it blocks the 3D canvas */
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm">
-      <div className="w-full max-w-2xl rounded-2xl border border-brand-border bg-brand-black p-6 shadow-2xl">
+      <div
+        className="w-full max-w-2xl rounded-2xl border p-6 shadow-2xl"
+        style={{
+          backgroundColor: surfaceTokens.overlay,
+          borderColor: surfaceTokens.floating,
+        }}
+      >
         {/* Header */}
         <div className="mb-1 flex items-center gap-2">
           <div className="flex h-7 w-7 items-center justify-center rounded-full bg-brand-warning/20">

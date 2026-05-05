@@ -5,15 +5,15 @@ import { useSessionStore, type Diagnosis, type DtcSeverity, type DiagnosisStatus
 import { useSceneStore, type HighlightSeverity } from "@/store/sceneStore";
 import { sendBridge } from "@/hooks/useBridge";
 import { CorrectionModal } from "./CorrectionModal";
+import { surfaceTokens, statusTokens } from "@/styles/tokens";
+import {
+  diagnosisEvidenceView,
+  diagnosisSeverityDisplay,
+  visibleDiagnosisEvidence,
+  type DiagnosisEvidenceView,
+} from "./diagnosisCardMetrics";
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
-
-const SEVERITY_CLASSES: Record<DtcSeverity, string> = {
-  critical: "bg-[#1a0000] text-brand-critical border-brand-critical/60",
-  high:     "bg-[#1a0800] text-brand-warning border-brand-warning/60",
-  medium:   "bg-[#1a1400] text-brand-gold border-brand-gold/60",
-  low:      "bg-[#001a1a] text-brand-accent border-brand-accent/40",
-};
 
 const SEVERITY_TO_HIGHLIGHT: Record<DtcSeverity, HighlightSeverity> = {
   critical: "critical",
@@ -35,31 +35,28 @@ function deriveSeverity(d: Diagnosis): DtcSeverity {
 
 function ConfidenceBar({ value }: { value: number }) {
   const pct = Math.round(value * 100);
-  const barColor =
-    value >= 0.85
-      ? "bg-brand-lime"
-      : value >= 0.65
-        ? "bg-brand-gold"
-        : "bg-brand-critical";
-  const textColor =
-    value >= 0.85
-      ? "text-brand-lime"
-      : value >= 0.65
-        ? "text-brand-gold"
-        : "text-brand-critical";
+  const clampedPct = Math.max(0, Math.min(100, pct));
+  const maskPct = Math.max(1, clampedPct);
 
   return (
-    <div className="mt-1.5">
-      <div className="flex items-center justify-between text-[11px]">
-        <span className="text-brand-muted">Confidence</span>
-        <span className={`font-mono font-semibold ${textColor}`}>{pct}%</span>
-      </div>
-      <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-brand-border">
+    <div className="mt-3 grid grid-cols-[auto_minmax(4rem,1fr)_3rem] items-center gap-2">
+      <span className="text-[11px] font-medium text-brand-muted">Confidence</span>
+      <div
+        className="h-2 w-full overflow-hidden rounded-full"
+        style={{
+          background: `linear-gradient(90deg, ${statusTokens.critical} 0%, ${statusTokens.warning} 50%, ${statusTokens.ok} 100%)`,
+        }}
+      >
         <div
-          className={`h-full rounded-full transition-all duration-500 ${barColor}`}
-          style={{ width: `${pct}%` }}
+          className="h-full transition-all duration-500"
+          style={{
+            width: `${maskPct}%`,
+            backgroundColor: "transparent",
+            boxShadow: `999px 0 0 999px ${surfaceTokens.overlay}`,
+          }}
         />
       </div>
+      <span className="text-right font-mono text-xs font-semibold tabular-nums text-brand-text">{clampedPct}%</span>
     </div>
   );
 }
@@ -80,7 +77,7 @@ function PartChips({ diagnosis }: { diagnosis: Diagnosis }) {
 
   return (
     <div className="mt-2.5">
-      <p className="mb-1 text-[11px] font-medium text-brand-muted">Affected parts</p>
+      <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-brand-muted">Affected parts</p>
       <div className="flex flex-wrap gap-1.5">
         {uids.map((uid) => {
           const part = partRegistry.get(uid);
@@ -92,7 +89,11 @@ function PartChips({ diagnosis }: { diagnosis: Diagnosis }) {
                 focusPart(uid, 1.2);
               }}
               title={uid}
-              className="rounded-full border border-brand-border bg-brand-surface px-2.5 py-1 text-[11px] text-brand-text transition-colors hover:border-brand-accent/50 hover:bg-[#001a1a] hover:text-brand-accent"
+              className="rounded-full border px-2.5 py-1 text-[11px] font-medium text-brand-text shadow-sm transition-colors hover:border-brand-accent/50 hover:text-brand-accent"
+              style={{
+                backgroundColor: surfaceTokens.elevated,
+                borderColor: surfaceTokens.overlay,
+              }}
             >
               {part?.displayName ?? uid.split(".").pop() ?? uid}
             </button>
@@ -107,13 +108,50 @@ function PartChips({ diagnosis }: { diagnosis: Diagnosis }) {
 
 function InRepairOverlay() {
   return (
-    <div className="mt-3.5 flex items-center gap-2 rounded-lg bg-[#001a1a] px-3 py-2.5">
-      <span className="relative flex h-2.5 w-2.5 shrink-0">
+    <div className="mt-3 flex items-center gap-2 text-xs text-brand-accent">
+      <span className="relative flex h-2 w-2 shrink-0">
         <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-brand-accent opacity-75" />
-        <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-brand-accent" />
+        <span className="relative inline-flex h-2 w-2 rounded-full bg-brand-accent" />
       </span>
-      <span className="text-xs text-brand-accent">Repair in progress — see Workflow panel</span>
+      <span>Repair in progress — see Workflow panel</span>
     </div>
+  );
+}
+
+const DTC_EVIDENCE_CLASSES: Record<DtcSeverity, string> = {
+  critical: "border-brand-critical/50 bg-[#1a0000] text-brand-critical",
+  high: "border-brand-warning/50 bg-[#1a0800] text-brand-warning",
+  medium: "border-brand-gold/50 bg-[#1a1400] text-brand-gold",
+  low: "border-brand-accent/40 bg-[#001a1a] text-brand-accent",
+};
+
+function EvidenceChip({ evidence }: { evidence: DiagnosisEvidenceView }) {
+  if (evidence.type === "dtc") {
+    const severity = evidence.severity ?? "low";
+    return (
+      <span
+        className={`inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] ${DTC_EVIDENCE_CLASSES[severity]}`}
+      >
+        <span aria-hidden="true">●</span>
+        <span className="font-mono font-semibold">{evidence.code}</span>
+        {evidence.severity && <span className="font-mono text-[10px] opacity-80">[{evidence.severity}]</span>}
+      </span>
+    );
+  }
+
+  if (evidence.type === "sensor") {
+    return (
+      <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-brand-border bg-brand-surface/70 px-2.5 py-1 text-[11px] text-brand-text">
+        <span className="text-brand-accent" aria-hidden="true">⚡</span>
+        <span className="truncate font-mono">{evidence.text}</span>
+      </span>
+    );
+  }
+
+  return (
+    <span className="inline-flex max-w-full rounded-full border border-brand-border/70 bg-brand-black/40 px-2.5 py-1 text-[11px] italic text-brand-muted">
+      {evidence.text}
+    </span>
   );
 }
 
@@ -131,18 +169,19 @@ function ResolvedOverlay() {
 function RejectedAlternatives({
   diagnosis,
   onStartRepair,
+  onRequestAssistantOpen,
 }: {
   diagnosis: Diagnosis;
   onStartRepair: (altPartUid: string) => void;
+  onRequestAssistantOpen?: () => void;
 }) {
   const sessionId = useSessionStore((s) => s.sessionId);
-  const setAssistantMode = useSessionStore((s) => s.setAssistantMode);
 
   const alts = diagnosis.alternatives ?? [];
 
   const handleRescan = () => {
     sendBridge("scan_request", { scan_type: "full", session_id: sessionId }).catch(() => {});
-    setAssistantMode("chat");
+    onRequestAssistantOpen?.();
   };
 
   return (
@@ -186,26 +225,33 @@ function RejectedAlternatives({
 function DiagnosisCard({
   diagnosis,
   onDisagree,
+  onRequestAssistantOpen,
 }: {
   diagnosis: Diagnosis;
   onDisagree: () => void;
+  onRequestAssistantOpen?: () => void;
 }) {
   const sessionId = useSessionStore((s) => s.sessionId);
-  const setAssistantMode = useSessionStore((s) => s.setAssistantMode);
-  const updateDiagnosisStatus = useSessionStore((s) => s.updateDiagnosisStatus);
-  const setWorkflowDiagnosisId = useSessionStore((s) => s.setWorkflowDiagnosisId);
 
   const sev = deriveSeverity(diagnosis);
   const status: DiagnosisStatus = diagnosis.status ?? "active";
+  const severity = diagnosisSeverityDisplay(sev);
+  const [evidenceExpanded, setEvidenceExpanded] = useState(false);
+  const visibleEvidence = visibleDiagnosisEvidence(diagnosis.evidence, evidenceExpanded);
 
   const handleStartRepair = (overridePartUid?: string) => {
-    updateDiagnosisStatus(diagnosis.id, "in_repair");
-    setWorkflowDiagnosisId(diagnosis.id);
     sendBridge("start_repair_workflow", {
       diagnosis_id: diagnosis.id,
       session_id: sessionId,
       root_cause_part_uid: overridePartUid ?? diagnosis.rootCausePartUid,
-    }).catch(() => {});
+    })
+      .then((resp) => {
+        const result = resp.result;
+        if (result?.method === "start_repair_workflow" && result.started !== true) {
+          console.warn("[diagnosis] repair workflow did not start:", result);
+        }
+      })
+      .catch((err) => console.warn("[diagnosis] start repair failed:", err));
   };
 
   const handleMoreInfo = () => {
@@ -213,28 +259,8 @@ function DiagnosisCard({
       text: `I need more information about the diagnosis: ${diagnosis.summary}`,
       session_id: sessionId,
     }).catch(() => {});
-    setAssistantMode("chat");
+    onRequestAssistantOpen?.();
   };
-
-  // ── Badge ─────────────────────────────────────────────────────
-  const badge =
-    status === "resolved" ? (
-      <span className="mt-0.5 shrink-0 rounded border border-brand-lime/50 bg-[#021400] px-1.5 py-0.5 text-[10px] font-semibold text-brand-lime">
-        Resolved ✓
-      </span>
-    ) : status === "rejected" ? (
-      <span className="mt-0.5 shrink-0 rounded border border-brand-border bg-brand-surface px-1.5 py-0.5 text-[10px] font-semibold text-brand-muted">
-        Rejected
-      </span>
-    ) : status === "in_repair" ? (
-      <span className="mt-0.5 shrink-0 rounded border border-brand-accent/50 bg-[#001a1a] px-1.5 py-0.5 text-[10px] font-semibold text-brand-accent">
-        In Repair
-      </span>
-    ) : (
-      <span className={`mt-0.5 shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${SEVERITY_CLASSES[sev]}`}>
-        {sev.charAt(0).toUpperCase() + sev.slice(1)}
-      </span>
-    );
 
   // ── Card border accent ────────────────────────────────────────
   const borderClass =
@@ -243,13 +269,33 @@ function DiagnosisCard({
     : "border-brand-border";
 
   return (
-    <div className={`rounded-xl border bg-brand-surface/80 p-4 transition-opacity ${borderClass} ${status === "in_repair" ? "opacity-60" : ""}`}>
+    <div
+      className={`rounded-xl border p-4 transition-opacity ${borderClass}`}
+      style={{ backgroundColor: surfaceTokens.raised }}
+    >
       {/* Title row */}
       <div className="flex items-start justify-between gap-2">
-        <h3 className="text-sm font-semibold leading-tight text-brand-text">
+        <h3 className="line-clamp-2 min-w-0 text-sm font-semibold leading-snug text-brand-text">
           {diagnosis.summary}
         </h3>
-        {badge}
+        <div className="flex shrink-0 flex-wrap justify-end gap-1.5">
+          <span
+            className="inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-[10px] font-bold uppercase"
+            style={{
+              backgroundColor: `${severity.color}1F`,
+              borderColor: `${severity.color}99`,
+              color: severity.color,
+            }}
+          >
+            <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: severity.color }} />
+            {severity.label}
+          </span>
+          {status === "in_repair" && (
+            <span className="inline-flex items-center rounded border border-brand-accent/50 bg-[#001a1a] px-1.5 py-0.5 text-[10px] font-semibold text-brand-accent">
+              In Repair
+            </span>
+          )}
+        </div>
       </div>
 
       {/* Confidence bar */}
@@ -268,15 +314,21 @@ function DiagnosisCard({
       {/* Evidence */}
       {diagnosis.evidence.length > 0 && (
         <div className="mt-3">
-          <p className="mb-1 text-[11px] font-medium text-brand-muted">Evidence</p>
-          <ul className="space-y-0.5">
-            {diagnosis.evidence.map((e, i) => (
-              <li key={i} className="flex items-start gap-1.5 text-xs text-brand-muted">
-                <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-brand-muted" />
-                {e}
-              </li>
+          <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-brand-muted">Evidence</p>
+          <div className="flex flex-wrap gap-1.5">
+            {visibleEvidence.items.map((e, i) => (
+              <EvidenceChip key={`${e}-${i}`} evidence={diagnosisEvidenceView(e)} />
             ))}
-          </ul>
+            {visibleEvidence.hiddenCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setEvidenceExpanded(true)}
+                className="rounded-full px-1.5 py-1 text-[11px] font-medium text-brand-accent transition-colors hover:text-brand-accent/80"
+              >
+                + {visibleEvidence.hiddenCount} more
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -285,9 +337,9 @@ function DiagnosisCard({
 
       {/* Recommended action */}
       {diagnosis.recommendedAction && (
-        <div className="mt-3 rounded-lg bg-brand-surface/60 px-3 py-2">
-          <p className="text-[11px] font-medium text-brand-muted">Recommended action</p>
-          <p className="mt-0.5 text-xs text-brand-text">{diagnosis.recommendedAction}</p>
+        <div className="mt-3 border-t border-brand-border pt-3">
+          <p className="text-[10px] font-semibold uppercase tracking-wide text-brand-muted">Recommended action</p>
+          <p className="mt-1 text-xs font-normal leading-relaxed text-brand-text">{diagnosis.recommendedAction}</p>
         </div>
       )}
 
@@ -298,30 +350,34 @@ function DiagnosisCard({
         <RejectedAlternatives
           diagnosis={diagnosis}
           onStartRepair={(uid) => handleStartRepair(uid)}
+          onRequestAssistantOpen={onRequestAssistantOpen}
         />
       )}
 
       {/* Action buttons — only shown when active */}
       {status === "active" && (
-        <div className="mt-3.5 flex gap-2">
+        <div className="mt-3.5 space-y-2">
           <button
             onClick={() => handleStartRepair()}
-            className="flex-1 rounded-lg bg-brand-accent px-3 py-2 text-xs font-semibold text-black transition-colors hover:bg-brand-accent/90"
+            className="w-full rounded-lg px-3 py-2.5 text-sm font-semibold text-black shadow-sm transition-opacity hover:opacity-90"
+            style={{ backgroundColor: statusTokens.info }}
           >
             Start Repair
           </button>
-          <button
-            onClick={onDisagree}
-            className="rounded-lg border border-brand-border px-3 py-2 text-xs text-brand-muted transition-colors hover:bg-brand-surface hover:text-brand-text"
-          >
-            I disagree
-          </button>
-          <button
-            onClick={handleMoreInfo}
-            className="rounded-lg border border-brand-border px-3 py-2 text-xs text-brand-muted transition-colors hover:bg-brand-surface hover:text-brand-text"
-          >
-            More info
-          </button>
+          <div className="flex justify-end gap-3">
+            <button
+              onClick={onDisagree}
+              className="px-1 py-1 text-xs font-medium text-brand-muted transition-colors hover:text-brand-text"
+            >
+              I disagree
+            </button>
+            <button
+              onClick={handleMoreInfo}
+              className="px-1 py-1 text-xs font-medium text-brand-muted transition-colors hover:text-brand-text"
+            >
+              More info
+            </button>
+          </div>
         </div>
       )}
     </div>
@@ -330,7 +386,15 @@ function DiagnosisCard({
 
 // ── DiagnosisPanel ──────────────────────────────────────────────────────────
 
-export function DiagnosisPanel() {
+export function DiagnosisPanel({
+  showHeader = true,
+  onDiagnosisContext,
+  onRequestAssistantOpen,
+}: {
+  showHeader?: boolean;
+  onDiagnosisContext?: (diagnosis: Diagnosis) => void;
+  onRequestAssistantOpen?: () => void;
+}) {
   const diagnoses = useSessionStore((s) => s.diagnoses);
   const setDiagnoses = useSessionStore((s) => s.setDiagnoses);
   const [disagreeId, setDisagreeId] = useState<string | null>(null);
@@ -340,23 +404,24 @@ export function DiagnosisPanel() {
   return (
     <>
       <div className="flex h-full min-h-0 flex-col bg-brand-black">
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-brand-border px-4 py-3">
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-semibold text-brand-text">Diagnoses</span>
-            <span className="rounded-full bg-brand-accent/20 px-1.5 py-0.5 text-[10px] font-bold text-brand-accent">
-              {diagnoses.length}
-            </span>
+        {showHeader && (
+          <div className="flex items-center justify-between border-b border-brand-border px-4 py-3">
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-semibold text-brand-text">Diagnoses</span>
+              <span className="rounded-full bg-brand-accent/20 px-1.5 py-0.5 text-[10px] font-bold text-brand-accent">
+                {diagnoses.length}
+              </span>
+            </div>
+            {diagnoses.length > 0 && (
+              <button
+                onClick={() => setDiagnoses([])}
+                className="rounded-lg border border-brand-border px-2 py-1 text-xs text-brand-muted transition-colors hover:border-brand-border/60 hover:bg-brand-surface hover:text-brand-text"
+              >
+                Clear
+              </button>
+            )}
           </div>
-          {diagnoses.length > 0 && (
-            <button
-              onClick={() => setDiagnoses([])}
-              className="rounded-lg border border-brand-border px-2 py-1 text-xs text-brand-muted transition-colors hover:border-brand-border/60 hover:bg-brand-surface hover:text-brand-text"
-            >
-              Clear
-            </button>
-          )}
-        </div>
+        )}
 
         {/* Cards */}
         <div className="min-h-0 flex-1 overflow-y-auto p-3 scrollbar-thin scrollbar-track-transparent scrollbar-thumb-brand-border">
@@ -385,11 +450,20 @@ export function DiagnosisPanel() {
           ) : (
             <div className="flex flex-col gap-3">
               {diagnoses.map((d) => (
-                <DiagnosisCard
+                <div
                   key={d.id}
-                  diagnosis={d}
-                  onDisagree={() => setDisagreeId(d.id)}
-                />
+                  onClick={(event) => {
+                    if ((event.target as HTMLElement).closest("button")) return;
+                    onDiagnosisContext?.(d);
+                  }}
+                  className={onDiagnosisContext ? "cursor-pointer" : undefined}
+                >
+                  <DiagnosisCard
+                    diagnosis={d}
+                    onDisagree={() => setDisagreeId(d.id)}
+                    onRequestAssistantOpen={onRequestAssistantOpen}
+                  />
+                </div>
               ))}
             </div>
           )}

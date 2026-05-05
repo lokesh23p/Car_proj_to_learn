@@ -6,6 +6,8 @@ import * as THREE from "three";
 
 import { useSceneStore, type PartEntry } from "@/store/sceneStore";
 
+import { patchXrayBodyPointerRaycasts } from "./partMeshes";
+
 interface VehicleModelProps {
   url: string;
 }
@@ -92,8 +94,19 @@ export function VehicleModel({ url }: VehicleModelProps) {
 
   useEffect(() => {
     setPartRegistry(registry);
+    const restoreXrayBodyRaycasts = patchXrayBodyPointerRaycasts(registry);
     console.log(`Part registry built: ${registry.size} parts`);
+    return () => {
+      restoreXrayBodyRaycasts();
+    };
   }, [registry, setPartRegistry]);
 
-  return <primitive object={scene} />;
+  // return <primitive object={scene} />;
+
+  return (
+    <group rotation={[0, Math.PI, 0]} position={[0, 0, 0]} scale={1}>
+      <primitive object={scene} />
+    </group>
+  );
+
 }

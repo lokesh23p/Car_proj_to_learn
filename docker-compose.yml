@@ -9,7 +9,7 @@ services:
     ports:
       - "5432:5432"
     volumes:
-      - age_data:/var/lib/postgresql/data
+      - age_data:/var/lib/postgresql
     healthcheck:
       # First check: postgres is accepting connections.
       # Second check: AGE extension is loaded and graph catalog is accessible.

@@ -1,7 +1,7 @@
 {
   "_comment": "Offline RAG corpus for unit tests. Replaced by live Qdrant in Step 24. Each chunk has dense_tokens/sparse_tokens simulating what BGE-M3 would index.",
   "text_chunks": {
-    "toyota_corolla_2020": [
+    "generic_dev_vehicle": [
       {
         "id": "tc2020-pg042-chunk1",
         "source": "2020_Corolla_Service_Manual.pdf",
@@ -41,7 +41,7 @@
     ]
   },
   "diagrams": {
-    "toyota_corolla_2020": [
+    "generic_dev_vehicle": [
       {
         "id": "tc2020-diag-ign-01",
         "source": "2020_Corolla_Service_Manual.pdf",
@@ -72,7 +72,7 @@
     ]
   },
   "torque_specs": {
-    "toyota_corolla_2020": [
+    "generic_dev_vehicle": [
       {
         "component": "Spark Plug",
         "part_uid": "PWR.ENG.IGN.CYLHEAD.SPARKPLUG.CYL1",

@@ -9,6 +9,7 @@ Rule: never run on fewer than MIN_EVIDENCE outcomes per pattern.
 """
 from __future__ import annotations
 
+import json
 import logging
 import time
 import uuid
@@ -71,13 +72,118 @@ async def query_patterns(age_client: AsyncAGEClient) -> list[dict[str, Any]]:
         query="""
             MATCH (t:DecisionTrace)-[:RELATED_DTC]->(d:DTC)
             MATCH (t)-[:HAS_OUTCOME]->(o:Outcome)
+            WITH d, t,
+                 CASE
+                   WHEN o.status IN ['confirmed', 'success'] THEN 'confirmed'
+                   WHEN o.status IN ['denied', 'failed'] THEN 'denied'
+                   WHEN o.status = 'partial' THEN 'partial'
+                   ELSE null
+                 END AS normalized_status
+            WHERE normalized_status IS NOT NULL
             RETURN d.code                             AS dtc_code,
                    t.vehicle_class                   AS vehicle_class,
-                   count(o)                          AS evidence_count,
-                   count(CASE WHEN o.status = 'confirmed' THEN 1 END) AS confirmed,
-                   count(CASE WHEN o.status = 'denied'    THEN 1 END) AS denied,
+                   count(normalized_status)          AS evidence_count,
+                   count(CASE WHEN normalized_status = 'confirmed' THEN 1 END) AS confirmed,
+                   count(CASE WHEN normalized_status = 'denied'    THEN 1 END) AS denied,
                    collect(DISTINCT t.id)            AS trace_ids
         """,
         columns=["dtc_code", "vehicle_class", "evidence_count", "confirmed", "denied", "trace_ids"],
     )
     return [r for r in rows if int(r.get("evidence_count") or 0) >= MIN_EVIDENCE]
+
+
+def build_proposal(pattern: dict[str, Any]) -> ReflectionProposal:
+    """Convert a query_patterns row into a ReflectionProposal.
+
+    Args:
+        pattern: Dict from query_patterns() with dtc_code, vehicle_class,
+                 evidence_count, confirmed, denied, trace_ids.
+
+    Returns:
+        ReflectionProposal describing the suggested edge weight direction.
+    """
+    evidence_count = int(pattern["evidence_count"])
+    confirmed = int(pattern.get("confirmed") or 0)
+    denied = int(pattern.get("denied") or 0)
+    conf_rate = confirmed / evidence_count if evidence_count else 0.0
+    denial_rate = denied / evidence_count if evidence_count else 0.0
+
+    if conf_rate >= 0.6:
+        direction = f"Reinforce CAUSED_BY weight for DTC {pattern['dtc_code']} (increase toward 1.0)"
+    elif denial_rate >= 0.6:
+        direction = f"Reduce CAUSED_BY weight for DTC {pattern['dtc_code']} (decrease toward 0.0)"
+    else:
+        direction = (
+            f"Mixed evidence for DTC {pattern['dtc_code']} "
+            f"(conf={conf_rate:.0%} deny={denial_rate:.0%}): review manually"
+        )
+
+    return ReflectionProposal(
+        proposal_id=f"prop-{uuid.uuid4().hex[:12]}",
+        dtc_pattern=str(pattern["dtc_code"]),
+        vehicle_class=str(pattern.get("vehicle_class") or "unknown"),
+        evidence_count=evidence_count,
+        confirmation_rate=conf_rate,
+        denial_rate=denial_rate,
+        supporting_trace_ids=list(pattern.get("trace_ids") or []),
+        proposed_change=direction,
+        created_at=time.time(),
+    )
+
+
+async def run_reflection(age_client: AsyncAGEClient) -> list[ReflectionProposal]:
+    """Full reflector run: query patterns → build proposals → persist to procedural.
+
+    Persists each proposal as a (:PendingProposal) node in autodiag_procedural.
+    The Curator reads these nodes in the next phase.
+
+    Args:
+        age_client: Open AsyncAGEClient.
+
+    Returns:
+        List of ReflectionProposal objects emitted this run.
+    """
+    patterns = await query_patterns(age_client)
+    proposals: list[ReflectionProposal] = []
+
+    for pattern in patterns:
+        proposal = build_proposal(pattern)
+        proposals.append(proposal)
+
+        await age_client.execute_cypher(
+            graph=_PROCEDURAL,
+            query="""
+                CREATE (:PendingProposal {
+                    id:                  $id,
+                    dtc_pattern:         $dtc_pattern,
+                    vehicle_class:       $vehicle_class,
+                    evidence_count:      $evidence_count,
+                    confirmation_rate:   $confirmation_rate,
+                    denial_rate:         $denial_rate,
+                    supporting_trace_ids: $trace_ids,
+                    proposed_change:     $proposed_change,
+                    created_at:          $created_at,
+                    status:              'pending'
+                })
+            """,
+            params={
+                "id": proposal.proposal_id,
+                "dtc_pattern": proposal.dtc_pattern,
+                "vehicle_class": proposal.vehicle_class,
+                "evidence_count": proposal.evidence_count,
+                "confirmation_rate": proposal.confirmation_rate,
+                "denial_rate": proposal.denial_rate,
+                "trace_ids": json.dumps(proposal.supporting_trace_ids),
+                "proposed_change": proposal.proposed_change,
+                "created_at": proposal.created_at,
+            },
+        )
+        logger.info(
+            "ReflectionProposal emitted: %s pattern=%s vehicle=%s evidence=%d",
+            proposal.proposal_id,
+            proposal.dtc_pattern,
+            proposal.vehicle_class,
+            proposal.evidence_count,
+        )
+
+    return proposals

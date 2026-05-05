@@ -13,6 +13,7 @@ from backend.core.state import (
     DTC,
     FeedbackEntry,
     RepairStep,
+    RulEstimate,
     SensorReading,
     empty_state,
 )
@@ -34,6 +35,8 @@ REQUIRED_FIELDS = {
     "selected_part_uid",
     "repair_steps",
     "feedback_history",
+    "rul_estimates",
+    "rul_last_updated",
     "next_agent",
     "audit_log",
 }
@@ -73,6 +76,8 @@ class TestEmptyState:
         assert s["diagnoses"] == []
         assert s["repair_steps"] == []
         assert s["feedback_history"] == []
+        assert s["rul_estimates"] == []
+        assert s["rul_last_updated"] is None
         assert s["audit_log"] == []
 
     def test_default_routing_is_supervisor(self) -> None:
@@ -114,6 +119,20 @@ class TestSubTypedDicts:
         a: AnomalyFlag = {"sensor": "rpm", "method": "zscore", "score": 4.2, "value": 9000.0, "expected_range": (700.0, 6500.0), "timestamp": 1.0}
         assert a["method"] == "zscore"
 
+    def test_rul_estimate_shape(self) -> None:
+        estimate: RulEstimate = {
+            "part_uid": "PWR.ELEC.BATTERY",
+            "component": "Battery / Alternator",
+            "subsystem": "electrical",
+            "health_score": 0.82,
+            "rul_hours": 420,
+            "confidence": 0.86,
+            "degradation_trend": "stable",
+            "next_service_recommendation": "Monitor charging voltage during next scan",
+            "model": "heuristic_weibull_proxy",
+        }
+        assert estimate["model"] == "heuristic_weibull_proxy"
+
 
 class TestStateMutation:
     def test_appending_dtc_does_not_clobber_other_fields(self) -> None:
@@ -132,6 +151,7 @@ class TestStateMutation:
             "troubleshoot",
             "sensor",
             "knowledge",
+            "rul",
             "waiting_human",
             "END",
         ],

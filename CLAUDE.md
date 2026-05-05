@@ -213,15 +213,6 @@ Before every PR, verify:
                             Back to Supervisor
 ```
 
-Implementation note (current code as of 2026-04-21):
-- `SupervisorAgent` can emit the intent `scan`, but `backend/core/engine.py`
-  does not currently define a `scan` graph node.
-- In `route_from_state()`, unknown `next_agent` values (including `scan`)
-  collapse to `supervisor`.
-- Effective behavior today: scanning is triggered by bridge/session flow or by
-  `DiagnosticAgent._maybe_scan()` when `dtc_codes` is empty, not by a dedicated
-  StateGraph `scan` node.
-
 ### DiagnosticState (TypedDict) — Single Source of Truth
 
 Key fields: `messages`, `session_id`, `vin`, `make`, `model`, `year`, `vehicle_profile_id`, `dtc_codes`, `sensor_readings`, `sensor_history`, `anomaly_flags`, `diagnoses`, `selected_part_uid`, `repair_steps`, `feedback_history`, `next_agent`, `audit_log`.

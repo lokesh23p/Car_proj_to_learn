@@ -79,6 +79,10 @@ class RepairStep(TypedDict, total=False):
     estimated_minutes: int
     part_uids: list[str]
     outcome: str | None
+    outcome_details: str | None
+    blocked: bool
+    replanned_from_step: int
+    replan_reason: str
     motion: list[dict[str, Any]]
 
 
@@ -144,6 +148,7 @@ class DiagnosticState(TypedDict, total=False):
     selected_part_uid: str | None
     repair_steps: list[RepairStep]
     active_repair_diagnosis_id: str | None
+    repair_replans: list[dict[str, Any]]
     feedback_history: list[FeedbackEntry]
     rul_estimates: list[RulEstimate]
     rul_last_updated: float | None
@@ -186,6 +191,7 @@ def empty_state(session_id: str) -> DiagnosticState:
         diagnoses=[],
         selected_part_uid=None,
         repair_steps=[],
+        repair_replans=[],
         feedback_history=[],
         rul_estimates=[],
         rul_last_updated=None,

@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import { useTelemetryStore, type RulEstimate } from "@/store/telemetryStore";
 import { Gauge, type PidDef } from "./Gauge";
 import { visibleRulEstimates } from "@/components/twin/rulOverlay";
+import { surfaceTokens, statusTokens } from "@/styles/tokens";
+import { gaugeStatusColor, mostCriticalReadingSummary } from "./gaugeMetrics";
 
 // ── PID definitions ──────────────────────────────────────────────────────────
 // Maps the string keys the simulator emits to display configuration.
@@ -95,9 +97,10 @@ const PID_DEFS: PidDef[] = [
 
 // ── Panel height when open ───────────────────────────────────────────────────
 
-const PANEL_HEIGHT = 196; // px — matches "200px tall when open" spec
+const HEADER_HEIGHT = 48;
+const PANEL_HEIGHT = 208;
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8765";
-const SHOW_SIMULATOR_MENU = process.env.NODE_ENV !== "production";
+const SHOW_SIMULATOR_MENU = process.env.NODE_ENV === "development";
 
 type SensorFaultMode = "reset" | "overheat" | "misfire" | "lean";
 
@@ -151,7 +154,7 @@ function rulBarClass(estimate: RulEstimate): string {
 
 // ── SensorDashboard ──────────────────────────────────────────────────────────
 
-export function SensorDashboard() {
+export function SensorDashboard({ forceOpen = false }: { forceOpen?: boolean }) {
   const [open, setOpen] = useState(false);
   const [menuExpanded, setMenuExpanded] = useState(true);
   const [activeFault, setActiveFault] = useState<string | null>(null);
@@ -168,6 +171,11 @@ export function SensorDashboard() {
   // Count how many gauges are in warning/critical
   const alertCount = PID_DEFS.filter((def) => anomalySet.has(def.pid)).length;
   const visibleRul = visibleRulEstimates(rulEstimates);
+  const isStreaming = livePids.size > 0;
+  const readings = new Map<string, number>();
+  livePids.forEach((reading, pid) => readings.set(pid, reading.value));
+  const criticalSummary = mostCriticalReadingSummary(PID_DEFS, readings);
+  const expanded = forceOpen || open;
 
   const loadSimulatorStatus = useCallback(async () => {
     if (!SHOW_SIMULATOR_MENU) return;
@@ -210,35 +218,72 @@ export function SensorDashboard() {
 
   return (
     <div
-      className="pointer-events-auto w-full border-t border-brand-border bg-brand-black/95 backdrop-blur-sm transition-all duration-300"
-      style={{ height: open ? PANEL_HEIGHT + 36 : 36 }}
+      className="pointer-events-auto w-full overflow-hidden border-t backdrop-blur-sm transition-all duration-300"
+      style={{
+        height: forceOpen ? "fit-content" : expanded ? PANEL_HEIGHT + HEADER_HEIGHT : HEADER_HEIGHT,
+        minHeight: forceOpen ? "fit-content" : undefined,
+        backgroundColor: surfaceTokens.raised,
+        borderColor: surfaceTokens.elevated,
+      }}
     >
       {/* ── Toggle bar ──────────────────────────────────────────────────────── */}
       <button
-        onClick={() => setOpen((v) => !v)}
-        className="flex h-9 w-full items-center justify-between px-4 transition-colors hover:bg-brand-surface/60"
+        onClick={() => {
+          if (!forceOpen) setOpen((v) => !v);
+        }}
+        className="flex w-full items-center gap-4 px-4 transition-colors hover:bg-brand-surface/60"
+        style={{ height: HEADER_HEIGHT }}
       >
-        <div className="flex items-center gap-2.5">
+        <div className="flex min-w-0 items-center gap-2.5">
           {/* Activity indicator */}
           <span
-            className={`h-1.5 w-1.5 rounded-full ${
-              livePids.size > 0
-                ? alertCount > 0
-                  ? "bg-brand-critical animate-pulse"
-                  : "bg-brand-lime"
-                : "bg-brand-muted"
-            }`}
+            className="h-2 w-2 shrink-0 rounded-full"
+            style={{ backgroundColor: isStreaming ? statusTokens.ok : surfaceTokens.floating }}
           />
-          <span className="text-xs font-semibold text-brand-text">
-            Live Sensors
+          <span className="whitespace-nowrap text-xs font-semibold text-brand-text">
+            Live Telemetry
           </span>
-          {livePids.size > 0 && (
-            <span className="text-[10px] text-brand-muted">
-              {PID_DEFS.length} PIDs
-            </span>
-          )}
+        </div>
+
+        {!expanded && (
+          <div className="min-w-0 flex-1 text-left">
+            {criticalSummary ? (
+              <span className="block truncate text-[11px] text-brand-muted">
+                <span
+                  className="mr-1 font-semibold uppercase"
+                  style={{ color: gaugeStatusColor(criticalSummary.status) }}
+                >
+                  {criticalSummary.label}
+                </span>
+                <span className="font-mono tabular-nums text-brand-text">{criticalSummary.value}</span>
+                <span className="ml-1 text-brand-muted/70">{criticalSummary.unit}</span>
+              </span>
+            ) : (
+              <span className="block truncate text-[11px] text-brand-muted">
+                Waiting for telemetry stream
+              </span>
+            )}
+          </div>
+        )}
+
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          <span
+            className="rounded-full border px-2 py-0.5 text-[10px] font-semibold text-brand-muted"
+            style={{
+              backgroundColor: surfaceTokens.elevated,
+              borderColor: surfaceTokens.overlay,
+            }}
+          >
+            {livePids.size} PID{livePids.size === 1 ? "" : "s"}
+          </span>
           {alertCount > 0 && (
-            <span className="rounded-full bg-brand-critical/20 px-1.5 py-0.5 text-[10px] font-bold text-brand-critical">
+            <span
+              className="rounded-full px-1.5 py-0.5 text-[10px] font-bold"
+              style={{
+                backgroundColor: `${statusTokens.critical}24`,
+                color: statusTokens.critical,
+              }}
+            >
               {alertCount} alert{alertCount !== 1 ? "s" : ""}
             </span>
           )}
@@ -247,31 +292,8 @@ export function SensorDashboard() {
               {visibleRul.length} RUL
             </span>
           )}
-        </div>
-
-        <div className="flex items-center gap-2">
-          {!open && livePids.size > 0 && (
-            // Mini sparkline row when collapsed — show one value per PID
-            <div className="flex items-center gap-3 pr-2">
-              {PID_DEFS.slice(0, 4).map((def) => {
-                const reading = livePids.get(def.pid);
-                const isAlert = anomalySet.has(def.pid);
-                return (
-                  <span
-                    key={def.pid}
-                    className={`text-[11px] tabular-nums ${
-                      isAlert ? "font-bold text-brand-critical" : "text-brand-muted"
-                    }`}
-                  >
-                    {reading ? reading.value.toFixed(def.decimals ?? 1) : "—"}
-                    <span className="ml-0.5 text-brand-muted/50">{def.unit}</span>
-                  </span>
-                );
-              })}
-            </div>
-          )}
           <svg
-            className={`h-4 w-4 text-brand-muted transition-transform ${open ? "rotate-180" : ""}`}
+            className={`h-4 w-4 text-brand-muted transition-transform duration-300 ease-out ${expanded ? "rotate-180" : ""}`}
             fill="none"
             viewBox="0 0 24 24"
             stroke="currentColor"
@@ -283,10 +305,10 @@ export function SensorDashboard() {
       </button>
 
       {/* ── Gauge grid ──────────────────────────────────────────────────────── */}
-      {open && (
+      {expanded && (
         <div
-          className="overflow-y-auto px-3 pb-2"
-          style={{ height: PANEL_HEIGHT }}
+          className="overflow-y-auto px-4 py-3"
+          style={{ height: forceOpen ? "auto" : PANEL_HEIGHT }}
         >
           {SHOW_SIMULATOR_MENU && (
             <div className="mb-2 rounded-lg border border-brand-border bg-brand-surface/60">
@@ -353,7 +375,7 @@ export function SensorDashboard() {
               </p>
             </div>
           ) : (
-            <div className="space-y-2">
+            <div className="space-y-3">
               {visibleRul.length > 0 && (
                 <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
                   {visibleRul.map((estimate) => (
@@ -387,7 +409,7 @@ export function SensorDashboard() {
                   ))}
                 </div>
               )}
-              <div className="grid grid-cols-4 gap-2 lg:grid-cols-8">
+              <div className="flex flex-wrap gap-3">
                 {PID_DEFS.map((def) => {
                   const reading = livePids.get(def.pid);
                   const history = pidHistory[def.pid] ?? [];

@@ -27,6 +27,22 @@ logger = logging.getLogger("autodiag.knowledge_graph.decision_trace")
 GRAPH = "autodiag_episodic"
 
 
+def canonicalize_outcome_status(outcome: str) -> str:
+    """Map raw outcome taxonomy to canonical reflector-safe statuses.
+
+    Canonical statuses:
+        - confirmed
+        - denied
+        - partial
+    """
+    normalized = str(outcome or "").strip().lower()
+    if normalized in {"confirmed", "success"}:
+        return "confirmed"
+    if normalized in {"denied", "failed"}:
+        return "denied"
+    return "partial"
+
+
 @dataclass
 class DecisionTrace:
     """In-memory representation of a persisted DecisionTrace node."""
@@ -153,7 +169,7 @@ async def update_outcome(
     Args:
         age_client: Open :class:`AsyncAGEClient`.
         trace_id: ID of the DecisionTrace to annotate.
-        outcome: ``"confirmed"``, ``"denied"``, or ``"partial"``.
+        outcome: Raw outcome label. Canonicalized to ``confirmed|denied|partial``.
         score: Normalised feedback score in [0, 1] (rating / 5.0).
         failure_reason: Free-text technician correction note.
         technician_id: Optional technician identifier for audit.
@@ -162,6 +178,7 @@ async def update_outcome(
         The new outcome_id string.
     """
     outcome_id = f"outcome-{uuid.uuid4().hex[:12]}"
+    canonical_status = canonicalize_outcome_status(outcome)
     rating = max(1, min(5, round(score * 5)))
 
     try:
@@ -172,6 +189,7 @@ async def update_outcome(
                 CREATE (o:Outcome {
                     id: $outcome_id,
                     status: $status,
+                    raw_status: $raw_status,
                     feedback_rating: $rating,
                     technician_correction: $correction,
                     technician_id: $technician_id,
@@ -182,7 +200,8 @@ async def update_outcome(
             params={
                 "trace_id": trace_id,
                 "outcome_id": outcome_id,
-                "status": outcome,
+                "status": canonical_status,
+                "raw_status": str(outcome or ""),
                 "rating": rating,
                 "correction": failure_reason or "",
                 "technician_id": technician_id or "",
@@ -195,6 +214,6 @@ async def update_outcome(
 
     logger.info(
         "Outcome recorded: id=%s trace=%s status=%s rating=%d",
-        outcome_id, trace_id, outcome, rating,
+        outcome_id, trace_id, canonical_status, rating,
     )
     return outcome_id

@@ -1,0 +1,1027 @@
+{
+  "schema_version": 1,
+  "asset_id": "generic_dev_vehicle",
+  "motions": {
+    "PWR.EXH.RES.RESONATOR.L": {
+      "removal_axis": [
+        0,
+        -1,
+        0
+      ],
+      "explosion_distance": 0,
+      "prerequisites": []
+    },
+    "PWR.EXH.MAN.MANIFOLD": {
+      "removal_axis": [
+        -1,
+        0,
+        0
+      ],
+      "explosion_distance": 0.21,
+      "prerequisites": [
+        "BDY.EXT.PNL.BONNET"
+      ]
+    },
+    "PWR.EXH.PIPE.EXHAUST.2": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0,
+      "prerequisites": [
+        "BDY.EXT.UNDR.SKIDPLATE"
+      ]
+    },
+    "PWR.EXH.PIPE.EXTENSION.L": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0,
+      "prerequisites": [
+        "BDY.EXT.UNDR.SKIDPLATE"
+      ]
+    },
+    "PWR.EXH.PIPE.EXTENSION.R": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0,
+      "prerequisites": [
+        "BDY.EXT.UNDR.SKIDPLATE"
+      ]
+    },
+    "PWR.EXH.PIPE.CONNECTING.L": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0,
+      "prerequisites": [
+        "BDY.EXT.UNDR.SKIDPLATE"
+      ]
+    },
+    "PWR.EXH.PIPE.CONNECTING.R": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0,
+      "prerequisites": [
+        "BDY.EXT.UNDR.SKIDPLATE"
+      ]
+    },
+    "PWR.EXH.TAIL.TAILPIPE.L": {
+      "removal_axis": [
+        1,
+        0,
+        0
+      ],
+      "explosion_distance": 0.45,
+      "prerequisites": []
+    },
+    "PWR.EXH.TAIL.TAILPIPE.R": {
+      "removal_axis": [
+        1,
+        0,
+        0
+      ],
+      "explosion_distance": 0.45,
+      "prerequisites": []
+    },
+    "PWR.EXH.RES.RESONATOR.R": {
+      "removal_axis": [
+        0,
+        -1,
+        0
+      ],
+      "explosion_distance": 0,
+      "prerequisites": []
+    },
+    "PWR.EXH.MUF.CHAMBER.M1": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0,
+      "prerequisites": [
+        "PWR.EXH.MUF.MUFFLER.1"
+      ]
+    },
+    "PWR.EXH.PIPE.CONNECTING.M1": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0,
+      "prerequisites": [
+        "PWR.EXH.MUF.MUFFLER.1"
+      ]
+    },
+    "PWR.EXH.AIRJ.TUBE.L": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0,
+      "prerequisites": [
+        "BDY.EXT.UNDR.SKIDPLATE"
+      ]
+    },
+    "PWR.EXH.AIRJ.TUBE.R": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0,
+      "prerequisites": [
+        "BDY.EXT.UNDR.SKIDPLATE"
+      ]
+    },
+    "PWR.EXH.MUF.CHAMBER.M2": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0,
+      "prerequisites": [
+        "PWR.EXH.MUF.MUFFLER.2"
+      ]
+    },
+    "PWR.EXH.PIPE.CONNECTING.M2": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0,
+      "prerequisites": [
+        "PWR.EXH.MUF.MUFFLER.2"
+      ]
+    },
+    "PWR.FUEL.INTK.MANIFOLD": {
+      "removal_axis": [
+        0.31622776601683794,
+        0.9486832980505138,
+        0
+      ],
+      "explosion_distance": 0.19,
+      "prerequisites": [
+        "BDY.EXT.PNL.BONNET",
+        "PWR.FUEL.INJ.ASSEMBLY"
+      ]
+    },
+    "PWR.FUEL.DEL.TANK": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0,
+      "prerequisites": []
+    },
+    "PWR.FUEL.DEL.PUMP": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0,
+      "prerequisites": []
+    },
+    "PWR.FUEL.DEL.RETURN_LINE": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0,
+      "prerequisites": []
+    },
+    "PWR.FUEL.INTK.THRT_TO_CLEANER": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0,
+      "prerequisites": []
+    },
+    "PWR.FUEL.INTK.AIRCLEANER": {
+      "removal_axis": [
+        0,
+        -1,
+        0
+      ],
+      "explosion_distance": 0.34,
+      "prerequisites": []
+    },
+    "PWR.FUEL.DEL.RAIL_TO_FILTER": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0,
+      "prerequisites": []
+    },
+    "PWR.FUEL.DEL.SUPPLY_LINE": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0,
+      "prerequisites": [
+        "BDY.EXT.UNDR.SKIDPLATE"
+      ]
+    },
+    "PWR.FUEL.DEL.FILLER_NECK": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0,
+      "prerequisites": []
+    },
+    "PWR.FUEL.INTK.AIRFILTER": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0.21,
+      "prerequisites": [
+        "PWR.FUEL.INTK.AIRCLEANER"
+      ]
+    },
+    "PWR.FUEL.EVAP.VENT_LINE": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0,
+      "prerequisites": []
+    },
+    "PWR.FUEL.THRT.TPS": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0,
+      "prerequisites": [
+        "PWR.FUEL.THRT.THROTTLE_BODY"
+      ]
+    },
+    "PWR.ENG.IGN.SPARKPLUG.CYL1": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 1,
+      "prerequisites": [
+        "BDY.EXT.PNL.BONNET"
+      ]
+    },
+    "PWR.ENG.IGN.SPARKPLUG.CYL2": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 1,
+      "prerequisites": [
+        "BDY.EXT.PNL.BONNET"
+      ]
+    },
+    "PWR.ENG.IGN.SPARKPLUG.CYL3": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 1,
+      "prerequisites": [
+        "BDY.EXT.PNL.BONNET"
+      ]
+    },
+    "PWR.ENG.IGN.SPARKPLUG.CYL4": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 1,
+      "prerequisites": [
+        "BDY.EXT.PNL.BONNET"
+      ]
+    },
+    "PWR.EXH.CAT.CONVERTER.L": {
+      "removal_axis": [
+        1,
+        0,
+        0
+      ],
+      "explosion_distance": 0.4,
+      "prerequisites": [
+        "BDY.EXT.UNDR.SKIDPLATE"
+      ]
+    },
+    "PWR.EXH.CAT.CONVERTER.R": {
+      "removal_axis": [
+        1,
+        0,
+        0
+      ],
+      "explosion_distance": 0.4,
+      "prerequisites": [
+        "BDY.EXT.UNDR.SKIDPLATE"
+      ]
+    },
+    "PWR.EXH.MUF.MUFFLER.1": {
+      "removal_axis": [
+        0,
+        0,
+        1
+      ],
+      "explosion_distance": 0.6,
+      "prerequisites": [
+        "BDY.EXT.UNDR.SKIDPLATE"
+      ]
+    },
+    "PWR.EXH.MUF.MUFFLER.2": {
+      "removal_axis": [
+        0,
+        0,
+        1
+      ],
+      "explosion_distance": 0.6,
+      "prerequisites": [
+        "BDY.EXT.UNDR.SKIDPLATE"
+      ]
+    },
+    "PWR.EXH.SENS.O2": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0,
+      "prerequisites": [
+        "BDY.EXT.UNDR.SKIDPLATE"
+      ]
+    },
+    "PWR.FUEL.INJ.ASSEMBLY": {
+      "removal_axis": [
+        0.7071067811865475,
+        0.7071067811865475,
+        0
+      ],
+      "explosion_distance": 0.4,
+      "prerequisites": [
+        "PWR.FUEL.DEL.PRESSURE_REG"
+      ]
+    },
+    "PWR.FUEL.DEL.FILTER": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0,
+      "prerequisites": []
+    },
+    "PWR.FUEL.DEL.PRESSURE_REG": {
+      "removal_axis": [
+        0,
+        0,
+        -1
+      ],
+      "explosion_distance": 0.4,
+      "prerequisites": [
+        "BDY.EXT.PNL.BONNET"
+      ]
+    },
+    "PWR.FUEL.EVAP.CANISTER": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0,
+      "prerequisites": [
+        "BDY.EXT.PNL.BONNET"
+      ]
+    },
+    "PWR.FUEL.THRT.THROTTLE_BODY": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0,
+      "prerequisites": []
+    },
+    "BDY.EXT.WHL.FR": {
+      "removal_axis": [
+        0,
+        0,
+        -1
+      ],
+      "explosion_distance": 1.8,
+      "prerequisites": []
+    },
+    "BDY.EXT.UNDR.SKIDPLATE": {
+      "removal_axis": [
+        0,
+        -1,
+        0
+      ],
+      "explosion_distance": 2,
+      "prerequisites": []
+    },
+    "BDY.EXT.PNL.BONNET": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 1.5,
+      "prerequisites": []
+    },
+    "BDY.EXT.WHL.RL": {
+      "removal_axis": [
+        0,
+        0,
+        1
+      ],
+      "explosion_distance": 1.8,
+      "prerequisites": []
+    },
+    "BDY.EXT.WHL.FL": {
+      "removal_axis": [
+        0,
+        0,
+        1
+      ],
+      "explosion_distance": 1.8,
+      "prerequisites": []
+    },
+    "BDY.EXT.WHL.RR": {
+      "removal_axis": [
+        0,
+        0,
+        -1
+      ],
+      "explosion_distance": 1.8,
+      "prerequisites": []
+    },
+    "PWR.ENG.LUB.OILPAN": {
+      "removal_axis": [
+        0,
+        -1,
+        0
+      ],
+      "explosion_distance": 0.6,
+      "prerequisites": [
+        "PWR.EXH.PIPE.EXHAUST.1"
+      ]
+    },
+    "PWR.ENG.BLK.BLOCK": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0,
+      "prerequisites": [
+        "PWR.ENG.LUB.OILPAN",
+        "PWR.ENG.CYLHD.HEAD"
+      ]
+    },
+    "PWR.ENG.CRNK.RINGGEAR": {
+      "removal_axis": [
+        0,
+        0,
+        1
+      ],
+      "explosion_distance": 0.23,
+      "prerequisites": []
+    },
+    "PWR.ENG.CYLHD.COVER": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0.7,
+      "prerequisites": [
+        "BDY.EXT.PNL.BONNET",
+        "PWR.ENG.IGN.SPARKPLUG.CYL2",
+        "PWR.ENG.IGN.SPARKPLUG.CYL3",
+        "PWR.ENG.IGN.SPARKPLUG.CYL1",
+        "PWR.ENG.IGN.SPARKPLUG.CYL4"
+      ]
+    },
+    "PWR.ENG.VLV.CAMPULLEY.2": {
+      "removal_axis": [
+        0,
+        0.9284766908852594,
+        -0.3713906763541037
+      ],
+      "explosion_distance": 0.2,
+      "prerequisites": [
+        "PWR.ENG.CYLHD.COVER"
+      ]
+    },
+    "PWR.ENG.VLV.CAMPULLEY.1": {
+      "removal_axis": [
+        0,
+        0.9284766908852594,
+        -0.3713906763541037
+      ],
+      "explosion_distance": 0.2,
+      "prerequisites": [
+        "PWR.ENG.CYLHD.COVER"
+      ]
+    },
+    "PWR.EXH.PIPE.EXHAUST.1": {
+      "removal_axis": [
+        0,
+        -1,
+        0
+      ],
+      "explosion_distance": 0.8,
+      "prerequisites": [
+        "BDY.EXT.UNDR.SKIDPLATE"
+      ]
+    },
+    "PWR.COOL.RAD.RADIATOR": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0.6,
+      "prerequisites": [
+        "BDY.EXT.PNL.BONNET"
+      ]
+    },
+    "PWR.COOL.RAD.FAN": {
+      "removal_axis": [
+        1,
+        0,
+        0
+      ],
+      "explosion_distance": 0.05,
+      "prerequisites": [
+        "BDY.EXT.PNL.BONNET"
+      ]
+    },
+    "PWR.COOL.HTR.CORE": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0.35,
+      "prerequisites": []
+    },
+    "PWR.COOL.PUMP.WATERPUMP": {
+      "removal_axis": [
+        0,
+        0,
+        -1
+      ],
+      "explosion_distance": 0.09,
+      "prerequisites": []
+    },
+    "PWR.COOL.HOSE.UPPER_RAD": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0,
+      "prerequisites": [
+        "BDY.EXT.PNL.BONNET"
+      ]
+    },
+    "PWR.COOL.THERM.HOUSING": {
+      "removal_axis": [
+        -1,
+        0,
+        0
+      ],
+      "explosion_distance": 0.15,
+      "prerequisites": [
+        "PWR.COOL.HOSE.UPPER_RAD"
+      ]
+    },
+    "PWR.COOL.HOSE.LOWER_RAD": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0,
+      "prerequisites": []
+    },
+    "PWR.COOL.HTR.FEED_HOSE": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0,
+      "prerequisites": []
+    },
+    "PWR.COOL.HTR.RETURN_HOSE": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0,
+      "prerequisites": []
+    },
+    "PWR.COOL.TANK.EXPANSION": {
+      "removal_axis": [
+        1,
+        0,
+        0
+      ],
+      "explosion_distance": 0,
+      "prerequisites": [
+        "PWR.COOL.HOSE.RAD_BLEED"
+      ]
+    },
+    "PWR.COOL.HOSE.RAD_BLEED": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0,
+      "prerequisites": []
+    },
+    "CHS.BRK.HYD.LINE.REAR_MAIN": {
+      "removal_axis": [
+        0,
+        0,
+        1
+      ],
+      "explosion_distance": 0.5,
+      "prerequisites": []
+    },
+    "CHS.BRK.DRUM.LINE.REAR": {
+      "removal_axis": [
+        0,
+        -1,
+        0
+      ],
+      "explosion_distance": 0,
+      "prerequisites": []
+    },
+    "CHS.BRK.PARK.ADJUSTER": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0.8,
+      "prerequisites": []
+    },
+    "CHS.BRK.PARK.CABLE.RR": {
+      "removal_axis": [
+        0,
+        -1,
+        0
+      ],
+      "explosion_distance": 0.45,
+      "prerequisites": []
+    },
+    "CHS.BRK.PARK.CABLE.RL": {
+      "removal_axis": [
+        0,
+        -1,
+        0
+      ],
+      "explosion_distance": 0.45,
+      "prerequisites": [
+        "CHS.BRK.DRUM.BRAKE.RL"
+      ]
+    },
+    "CHS.BRK.DISC.ROTOR.FR": {
+      "removal_axis": [
+        0,
+        0,
+        -1
+      ],
+      "explosion_distance": 0.3,
+      "prerequisites": [
+        "CHS.BRK.DISC.CALIPER.FR"
+      ]
+    },
+    "CHS.BRK.DRUM.BRAKE.RL": {
+      "removal_axis": [
+        0,
+        0,
+        1
+      ],
+      "explosion_distance": 0.6,
+      "prerequisites": [
+        "BDY.EXT.WHL.RL"
+      ]
+    },
+    "CHS.BRK.PARK.HANDLE": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0.35,
+      "prerequisites": []
+    },
+    "CHS.BRK.HYD.MASTER_CYL": {
+      "removal_axis": [
+        -1,
+        0,
+        0
+      ],
+      "explosion_distance": 0.55,
+      "prerequisites": [
+        "CHS.BRK.HYD.RESERVOIR"
+      ]
+    },
+    "CHS.BRK.HYD.RESERVOIR": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0.35,
+      "prerequisites": [
+        "BDY.EXT.PNL.BONNET"
+      ]
+    },
+    "CHS.BRK.HYD.COMB_VALVE": {
+      "removal_axis": [
+        -1,
+        0,
+        0
+      ],
+      "explosion_distance": 0,
+      "prerequisites": [
+        "CHS.BRK.DISC.LINE.FR"
+      ]
+    },
+    "CHS.BRK.DISC.LINE.FR": {
+      "removal_axis": [
+        0,
+        -1,
+        0
+      ],
+      "explosion_distance": 0,
+      "prerequisites": []
+    },
+    "CHS.BRK.DISC.HOSE.FL": {
+      "removal_axis": [
+        0,
+        0,
+        1
+      ],
+      "explosion_distance": 0.25,
+      "prerequisites": [
+        "CHS.BRK.DISC.ROTOR.FL"
+      ]
+    },
+    "CHS.BRK.DISC.LINE.FL": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0,
+      "prerequisites": []
+    },
+    "CHS.BRK.DISC.HOSE.FR": {
+      "removal_axis": [
+        0,
+        0,
+        -1
+      ],
+      "explosion_distance": 0.25,
+      "prerequisites": [
+        "CHS.BRK.DISC.ROTOR.FR"
+      ]
+    },
+    "CHS.BRK.DISC.ROTOR.FL": {
+      "removal_axis": [
+        0,
+        0,
+        1
+      ],
+      "explosion_distance": 0.55,
+      "prerequisites": [
+        "CHS.BRK.DISC.CALIPER.FL"
+      ]
+    },
+    "CHS.BRK.DRUM.BRAKE.RR": {
+      "removal_axis": [
+        0,
+        0,
+        -1
+      ],
+      "explosion_distance": 0.6,
+      "prerequisites": [
+        "BDY.EXT.WHL.RR"
+      ]
+    },
+    "PWR.ENG.CRNK.FLYWHEEL": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0.11,
+      "prerequisites": [
+        "BDY.EXT.PNL.BONNET",
+        "PWR.ENG.CRNK.RINGGEAR"
+      ]
+    },
+    "PWR.ENG.VLV.ROCKERAXLE.1": {
+      "removal_axis": [
+        0.7071067811865475,
+        0,
+        0.7071067811865475
+      ],
+      "explosion_distance": 0.3,
+      "prerequisites": [
+        "PWR.ENG.VLV.CAMPULLEY.1",
+        "PWR.ENG.CYLHD.COVER"
+      ]
+    },
+    "PWR.ENG.VLV.ROCKERAXLE.2": {
+      "removal_axis": [
+        0.15799050110667284,
+        0,
+        -0.9874406319167053
+      ],
+      "explosion_distance": 0.3,
+      "prerequisites": [
+        "PWR.ENG.VLV.CAMPULLEY.2",
+        "PWR.ENG.CYLHD.COVER"
+      ]
+    },
+    "PWR.ENG.CYLHD.HEAD": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0.23,
+      "prerequisites": [
+        "PWR.ENG.GSKT.INT_MANIFOLD",
+        "PWR.ENG.CYLHD.COVER",
+        "PWR.ENG.GSKT.EXH_MANIFOLD",
+        "PWR.ENG.VLV.ROCKERAXLE.2",
+        "PWR.ENG.VLV.ROCKERAXLE.1",
+        "PWR.ENG.VLV.CAMPULLEY.1",
+        "PWR.ENG.VLV.CAMPULLEY.2"
+      ]
+    },
+    "PWR.ENG.GSKT.INT_MANIFOLD": {
+      "removal_axis": [
+        1,
+        0,
+        0
+      ],
+      "explosion_distance": 0.15,
+      "prerequisites": []
+    },
+    "PWR.ENG.CRNK.CRANKSHAFT": {
+      "removal_axis": [
+        0,
+        0,
+        1
+      ],
+      "explosion_distance": 0.4,
+      "prerequisites": [
+        "PWR.ENG.LUB.OILPAN"
+      ]
+    },
+    "PWR.ENG.PST.PISTON.CYL4": {
+      "removal_axis": [
+        0,
+        -1,
+        0
+      ],
+      "explosion_distance": 0.35,
+      "prerequisites": [
+        "PWR.ENG.CRNK.CRANKSHAFT"
+      ]
+    },
+    "PWR.ENG.PST.PISTON.CYL1": {
+      "removal_axis": [
+        0,
+        -1,
+        0
+      ],
+      "explosion_distance": 0.35,
+      "prerequisites": [
+        "PWR.ENG.CRNK.CRANKSHAFT"
+      ]
+    },
+    "PWR.ENG.PST.PISTON.CYL2": {
+      "removal_axis": [
+        0,
+        -1,
+        0
+      ],
+      "explosion_distance": 0.35,
+      "prerequisites": [
+        "PWR.ENG.CRNK.CRANKSHAFT"
+      ]
+    },
+    "PWR.ENG.PST.PISTON.CYL3": {
+      "removal_axis": [
+        0,
+        -1,
+        0
+      ],
+      "explosion_distance": 0.35,
+      "prerequisites": [
+        "PWR.ENG.CRNK.CRANKSHAFT"
+      ]
+    },
+    "PWR.ENG.GSKT.EXH_MANIFOLD": {
+      "removal_axis": [
+        -1,
+        0,
+        0
+      ],
+      "explosion_distance": 0.15,
+      "prerequisites": [
+        "PWR.EXH.MAN.MANIFOLD"
+      ]
+    },
+    "PWR.COOL.THERM.THERMOSTAT": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0.25,
+      "prerequisites": [
+        "PWR.COOL.THERM.HOUSING"
+      ]
+    },
+    "CHS.BRK.DISC.CALIPER.FR": {
+      "removal_axis": [
+        0.7977954887009722,
+        -0.6029281534381831,
+        0
+      ],
+      "explosion_distance": 0.55,
+      "prerequisites": [
+        "BDY.EXT.WHL.FR"
+      ]
+    },
+    "CHS.BRK.HYD.PEDAL": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0,
+      "prerequisites": []
+    },
+    "CHS.BRK.DISC.CALIPER.FL": {
+      "removal_axis": [
+        0.7983038177474632,
+        0.6022549415071871,
+        0
+      ],
+      "explosion_distance": 0.55,
+      "prerequisites": [
+        "BDY.EXT.WHL.FL"
+      ]
+    }
+  }
+}

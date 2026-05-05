@@ -51,7 +51,7 @@ def _make_pipeline(tmp_path: Path, qdrant_client: Any = None) -> Any:
     )
 
 
-def _pdf_in_inbox(tmp_path: Path, name: str = "toyota_corolla_2020_service.pdf") -> Path:
+def _pdf_in_inbox(tmp_path: Path, name: str = "generic_dev_vehicle_service.pdf") -> Path:
     """Write the 3-page fixture PDF into the pipeline's inbox directory."""
     inbox = tmp_path / "knowledge_base" / "manuals" / "inbox"
     inbox.mkdir(parents=True, exist_ok=True)
@@ -246,9 +246,9 @@ class TestVehicleDetection:
         dummy = IngestionPipeline.__new__(IngestionPipeline)
         return dummy._detect_vehicle(Path(filename))
 
-    def test_toyota_corolla_2020(self) -> None:
-        result = self._detect("toyota_corolla_2020_service_manual.pdf")
-        assert "toyota" in result
+    def test_generic_dev_vehicle_2020(self) -> None:
+        result = self._detect("generic_dev_vehicle_2020_service_manual.pdf")
+        assert "generic" in result
         assert "2020" in result
 
     def test_honda_civic_2019(self) -> None:
@@ -343,7 +343,7 @@ class TestIngestionPipeline:
 
     def test_vehicle_detected_from_filename(self, tmp_path: Path) -> None:
         pipeline = _make_pipeline(tmp_path)
-        pdf = _pdf_in_inbox(tmp_path, name="toyota_corolla_2020_service.pdf")
+        pdf = _pdf_in_inbox(tmp_path, name="generic_dev_vehicle_service.pdf")
 
         from PIL import Image
 
@@ -353,7 +353,7 @@ class TestIngestionPipeline:
         ):
             result = pipeline.process_document(pdf)
 
-        assert "toyota" in result.vehicle.lower()
+        assert "generic" in result.vehicle.lower()
         assert "2020" in result.vehicle
 
     def test_qdrant_upsert_vector_structure(self, tmp_path: Path) -> None:

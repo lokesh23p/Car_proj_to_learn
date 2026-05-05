@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent,
@@ -12,8 +13,13 @@ import { useSceneStore } from "@/store/sceneStore";
 import { sendBridge } from "@/hooks/useBridge";
 import { ChatMessage } from "./ChatMessage";
 import { DiagnosisPanel } from "./DiagnosisPanel";
+import { surfaceTokens } from "@/styles/tokens";
+import {
+  applyContextPrefix,
+  firstLinePreview,
+  latestUnseenAssistantMessage,
+} from "./assistantDrawer";
 
-// Ordered list of scan steps shown in the progress indicator
 const SCAN_STEPS = [
   "Connecting...",
   "Reading VIN...",
@@ -22,7 +28,6 @@ const SCAN_STEPS = [
   "Analyzing...",
 ];
 
-/** Animated status dot reflecting the WebSocket connection state */
 function StatusDot({ status }: { status: string }) {
   const cls =
     status === "connected"
@@ -35,56 +40,134 @@ function StatusDot({ status }: { status: string }) {
   return <span className={`inline-block h-2 w-2 rounded-full ${cls}`} />;
 }
 
-/** Auto-growing textarea capped at 5 rows */
-function AutoTextarea({
-  value,
-  onChange,
+function SendIcon({ className = "h-4 w-4" }: { className?: string }) {
+  return (
+    <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M6 12 3.269 3.126A59.768 59.768 0 0 1 21.485 12 59.77 59.77 0 0 1 3.269 20.876L5.999 12zm0 0h7.5" />
+    </svg>
+  );
+}
+
+function ChevronUpIcon({ className = "h-4 w-4" }: { className?: string }) {
+  return (
+    <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="m18 15-6-6-6 6" />
+    </svg>
+  );
+}
+
+function CloseIcon({ className = "h-4 w-4" }: { className?: string }) {
+  return (
+    <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
+    </svg>
+  );
+}
+
+function ChatBubbleIcon({ className = "h-4 w-4" }: { className?: string }) {
+  return (
+    <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M8.625 12a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0zm3.75 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0zm3.75 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0z" />
+      <path strokeLinecap="round" strokeLinejoin="round" d="M21 12c0 4.556-4.03 8.25-9 8.25a9.764 9.764 0 0 1-2.555-.337 5.972 5.972 0 0 1-4.035 1.057 4.48 4.48 0 0 0 .978-2.025c.09-.457-.133-.901-.467-1.226C3.93 16.178 3 14.189 3 12c0-4.556 4.03-8.25 9-8.25S21 7.444 21 12z" />
+    </svg>
+  );
+}
+
+function lastAssistantMessageId(messages: ReturnType<typeof useSessionStore.getState>["messages"]): string | null {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    if (messages[i].role === "assistant") return messages[i].id;
+  }
+  return null;
+}
+
+function AssistantInputStrip({
+  input,
+  onInputChange,
   onSend,
-  disabled,
+  onExpand,
+  onFocus,
+  isConnected,
+  preview,
+  showNotification,
 }: {
-  value: string;
-  onChange: (v: string) => void;
+  input: string;
+  onInputChange: (value: string) => void;
   onSend: () => void;
-  disabled: boolean;
+  onExpand: () => void;
+  onFocus: () => void;
+  isConnected: boolean;
+  preview: string | null;
+  showNotification: boolean;
 }) {
-  const ref = useRef<HTMLTextAreaElement>(null);
+  const placeholder = preview || (isConnected ? "Ask about this vehicle..." : "Connecting to backend...");
 
-  // Grow/shrink on value change
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.height = "auto";
-    const lineH = 20; // px per line
-    const maxH = lineH * 5 + 20; // 5 rows + padding
-    el.style.height = `${Math.min(el.scrollHeight, maxH)}px`;
-  }, [value]);
-
-  const handleKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter" && !e.shiftKey) {
+  const handleKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") {
       e.preventDefault();
       onSend();
     }
   };
 
   return (
-    <textarea
-      ref={ref}
-      rows={1}
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      onKeyDown={handleKey}
-      disabled={disabled}
-      placeholder={disabled ? "Connecting to backend..." : "Ask about this vehicle..."}
-      className="w-full resize-none rounded-xl border border-brand-border bg-brand-surface/60 px-3.5 py-2.5 text-sm text-brand-text placeholder-brand-muted outline-none transition-colors focus:border-brand-accent/60 focus:ring-1 focus:ring-brand-accent/20 disabled:cursor-not-allowed disabled:opacity-50"
-    />
+    <div
+      className="sticky bottom-0 z-20 flex h-[52px] shrink-0 items-center gap-2 border-t px-3"
+      style={{
+        backgroundColor: surfaceTokens.raised,
+        borderColor: surfaceTokens.elevated,
+      }}
+    >
+      <button
+        type="button"
+        onClick={onExpand}
+        className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-brand-muted transition-colors hover:bg-brand-surface hover:text-brand-text"
+        aria-label="Open assistant history"
+        title="Open assistant history"
+      >
+        <ChatBubbleIcon />
+        {showNotification && (
+          <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-brand-accent shadow-[0_0_8px_rgba(57,255,20,0.8)]" />
+        )}
+      </button>
+
+      <input
+        type="text"
+        value={input}
+        onChange={(e) => onInputChange(e.target.value)}
+        onFocus={onFocus}
+        onKeyDown={handleKey}
+        disabled={!isConnected}
+        placeholder={placeholder}
+        className="min-w-0 flex-1 rounded-lg border border-brand-border bg-brand-surface/70 px-3 py-2 text-sm text-brand-text placeholder-brand-muted outline-none transition-colors focus:border-brand-accent/60 focus:ring-1 focus:ring-brand-accent/20 disabled:cursor-not-allowed disabled:opacity-50"
+      />
+
+      <button
+        type="button"
+        onClick={onSend}
+        disabled={!isConnected || !input.trim()}
+        aria-label="Send message"
+        title="Send message"
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-accent text-black transition-colors hover:bg-brand-accent/90 disabled:cursor-not-allowed disabled:opacity-40"
+      >
+        <SendIcon className="h-4 w-4 translate-x-0.5" />
+      </button>
+
+      <button
+        type="button"
+        onClick={onExpand}
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-brand-muted transition-colors hover:bg-brand-surface hover:text-brand-text"
+        aria-label="Expand assistant"
+        title="Expand assistant"
+      >
+        <ChevronUpIcon />
+      </button>
+    </div>
   );
 }
 
 export function ChatPanel() {
   const messages = useSessionStore((s) => s.messages);
   const diagnoses = useSessionStore((s) => s.diagnoses);
-  const assistantMode = useSessionStore((s) => s.assistantMode);
-  const setAssistantMode = useSessionStore((s) => s.setAssistantMode);
+  const setDiagnoses = useSessionStore((s) => s.setDiagnoses);
   const connectionStatus = useSessionStore((s) => s.connectionStatus);
   const scanProgress = useSessionStore((s) => s.scanProgress);
   const setScanProgress = useSessionStore((s) => s.setScanProgress);
@@ -93,25 +176,59 @@ export function ChatPanel() {
 
   const selectedPartUid = useSceneStore((s) => s.selectedPartUid);
   const partRegistry = useSceneStore((s) => s.partRegistry);
-  const selectPart = useSceneStore((s) => s.selectPart);
 
   const [input, setInput] = useState("");
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [scanStepIdx, setScanStepIdx] = useState(0);
-
+  const [seenAssistantId, setSeenAssistantId] = useState(() => lastAssistantMessageId(messages));
   const listRef = useRef<HTMLDivElement>(null);
-  const isConnected = connectionStatus === "connected";
+  const previousSelectedPartUid = useRef<string | null>(null);
 
-  const selectedPart = selectedPartUid
-    ? partRegistry.get(selectedPartUid)
-    : null;
+  const isConnected = connectionStatus === "connected";
+  const selectedPart = selectedPartUid ? partRegistry.get(selectedPartUid) : null;
+  const unseenAssistant = useMemo(
+    () => latestUnseenAssistantMessage(messages, seenAssistantId),
+    [messages, seenAssistantId],
+  );
+  const preview = unseenAssistant ? firstLinePreview(unseenAssistant.text) : null;
+
+  const openDrawer = useCallback(() => {
+    setDrawerOpen(true);
+    const latestId = lastAssistantMessageId(useSessionStore.getState().messages);
+    if (latestId) setSeenAssistantId(latestId);
+  }, []);
+
+  const closeDrawer = useCallback(() => {
+    setDrawerOpen(false);
+    const latestId = lastAssistantMessageId(useSessionStore.getState().messages);
+    if (latestId) setSeenAssistantId(latestId);
+  }, []);
+
+  const injectContext = useCallback((label: string) => {
+    setInput((current) => applyContextPrefix(current, label));
+  }, []);
 
   useEffect(() => {
-    if (assistantMode !== "chat") return;
+    if (!drawerOpen) return;
     const el = listRef.current;
     if (!el) return;
     el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
-  }, [assistantMode, messages]);
+  }, [drawerOpen, messages]);
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    if (!selectedPartUid || selectedPartUid === previousSelectedPartUid.current) return;
+    previousSelectedPartUid.current = selectedPartUid;
+    const part = partRegistry.get(selectedPartUid);
+    injectContext(part?.displayName ?? selectedPartUid.split(".").pop() ?? selectedPartUid);
+  }, [drawerOpen, injectContext, partRegistry, selectedPartUid]);
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const latestId = lastAssistantMessageId(messages);
+    if (latestId) setSeenAssistantId(latestId);
+  }, [drawerOpen, messages]);
 
   useEffect(() => {
     if (!scanning) return;
@@ -137,6 +254,7 @@ export function ChatPanel() {
     const text = input.trim();
     if (!text || !isConnected) return;
     setInput("");
+    openDrawer();
 
     addMessage({
       id: `m-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -150,7 +268,7 @@ export function ChatPanel() {
       session_id: sessionId,
       ...(selectedPartUid ? { selected_part_uid: selectedPartUid } : {}),
     }).catch((err) => console.warn("[chat] send failed:", err));
-  }, [input, isConnected, sessionId, selectedPartUid, addMessage]);
+  }, [addMessage, input, isConnected, openDrawer, selectedPartUid, sessionId]);
 
   const handleScan = useCallback(() => {
     if (!isConnected || scanning) return;
@@ -165,190 +283,133 @@ export function ChatPanel() {
   }, [isConnected, scanning, sessionId]);
 
   return (
-    <div className="flex h-full flex-col border-l border-brand-border bg-brand-black">
-      <div className="flex items-center justify-between border-b border-brand-border px-4 py-3">
-        <div className="flex items-center gap-2.5">
+    <div
+      className="relative flex h-full min-h-0 flex-col overflow-hidden border-l"
+      style={{
+        backgroundColor: surfaceTokens.raised,
+        borderColor: surfaceTokens.elevated,
+      }}
+    >
+      <div className="flex h-14 shrink-0 items-center justify-between border-b border-brand-border px-4">
+        <div className="flex min-w-0 items-center gap-2.5">
           <StatusDot status={connectionStatus} />
-          <span className="text-sm font-semibold tracking-tight text-brand-text">
-            AutoDiag Assistant
+          <span className="text-sm font-semibold text-brand-text">Diagnoses</span>
+          <span className="rounded-full bg-brand-accent/20 px-1.5 py-0.5 text-[10px] font-bold text-brand-accent">
+            {diagnoses.length}
           </span>
         </div>
-        <button
-          onClick={handleScan}
-          disabled={!isConnected || scanning}
-          className="flex items-center gap-1.5 rounded-lg border border-brand-border bg-brand-surface px-3 py-1.5 text-xs font-medium text-brand-text transition-colors hover:border-brand-accent/50 hover:bg-[#001a1a] hover:text-brand-accent disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          {scanning ? (
-            <>
-              <span className="h-1.5 w-1.5 animate-ping rounded-full bg-brand-accent" />
-              {scanProgress ?? "Scanning..."}
-            </>
-          ) : (
-            <>
-              <svg
-                className="h-3.5 w-3.5"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth={2}
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M9 3H5a2 2 0 00-2 2v4m6-6h10a2 2 0 012 2v4M9 3v18m0 0h10a2 2 0 002-2V9M9 21H5a2 2 0 01-2-2V9m0 0h18"
-                />
-              </svg>
-              Scan Vehicle
-            </>
-          )}
-        </button>
-      </div>
-
-      <div className="flex border-b border-brand-border px-3 pt-2">
-        <button
-          onClick={() => setAssistantMode("chat")}
-          className={`flex-1 rounded-t-lg px-3 py-2 text-xs font-semibold transition-colors ${
-            assistantMode === "chat"
-              ? "bg-brand-surface text-brand-text"
-              : "text-brand-muted hover:bg-brand-surface/60 hover:text-brand-text"
-          }`}
-        >
-          Chat
-        </button>
-        <button
-          onClick={() => setAssistantMode("diagnoses")}
-          className={`flex flex-1 items-center justify-center gap-1.5 rounded-t-lg px-3 py-2 text-xs font-semibold transition-colors ${
-            assistantMode === "diagnoses"
-              ? "bg-brand-surface text-brand-text"
-              : "text-brand-muted hover:bg-brand-surface/60 hover:text-brand-text"
-          }`}
-        >
-          <span>Diagnoses</span>
+        <div className="flex shrink-0 items-center gap-2">
           {diagnoses.length > 0 && (
-            <span className="rounded-full bg-brand-accent/20 px-1.5 py-0.5 text-[10px] font-bold text-brand-accent">
-              {diagnoses.length}
-            </span>
+            <button
+              type="button"
+              onClick={() => setDiagnoses([])}
+              className="rounded-lg border border-brand-border px-2 py-1 text-xs text-brand-muted transition-colors hover:border-brand-border/60 hover:bg-brand-surface hover:text-brand-text"
+            >
+              Clear
+            </button>
           )}
-        </button>
+          <button
+            type="button"
+            onClick={handleScan}
+            disabled={!isConnected || scanning}
+            className="flex items-center gap-1.5 rounded-lg border border-brand-border bg-brand-surface px-3 py-1.5 text-xs font-medium text-brand-text transition-colors hover:border-brand-accent/50 hover:bg-[#001a1a] hover:text-brand-accent disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {scanning ? (
+              <>
+                <span className="h-1.5 w-1.5 animate-ping rounded-full bg-brand-accent" />
+                {scanProgress ?? "Scanning..."}
+              </>
+            ) : (
+              "Scan Vehicle"
+            )}
+          </button>
+        </div>
       </div>
 
-      {assistantMode === "chat" ? (
-        <>
-          <div
-            ref={listRef}
-            className="flex flex-1 flex-col gap-0.5 overflow-y-auto py-2 scrollbar-thin scrollbar-track-transparent scrollbar-thumb-brand-border"
-          >
-            {messages.length === 0 && (
-              <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center text-brand-muted">
-                <svg
-                  className="h-8 w-8 opacity-40"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                  strokeWidth={1.5}
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M8.625 12a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H8.25m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H12m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0h-.375M21 12c0 4.556-4.03 8.25-9 8.25a9.764 9.764 0 01-2.555-.337A5.972 5.972 0 015.41 20.97a5.969 5.969 0 01-.474-.065 4.48 4.48 0 00.978-2.025c.09-.457-.133-.901-.467-1.226C3.93 16.178 3 14.189 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25z"
-                  />
-                </svg>
-                <p className="text-sm">
-                  Scan the vehicle or ask a diagnostic question
-                </p>
-              </div>
-            )}
+      <div className={`min-h-0 flex-1 overflow-hidden transition-[filter] duration-300 ${drawerOpen ? "blur-[1.5px]" : ""}`}>
+        <DiagnosisPanel
+          showHeader={false}
+          onDiagnosisContext={drawerOpen ? (diagnosis) => injectContext(diagnosis.summary) : undefined}
+          onRequestAssistantOpen={openDrawer}
+        />
+      </div>
 
-            {messages.map((msg) => (
-              <ChatMessage key={msg.id} message={msg} />
-            ))}
-          </div>
-
-          <div className="border-t border-brand-border px-3 pb-3 pt-2">
-            {selectedPart && (
-              <div className="mb-2 flex items-center gap-1.5 rounded-lg border border-brand-accent/30 bg-[#001a1a] px-2.5 py-1.5">
-                <svg
-                  className="h-3 w-3 shrink-0 text-brand-accent"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                  strokeWidth={2}
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.325.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 011.37.49l1.296 2.247a1.125 1.125 0 01-.26 1.431l-1.003.827c-.293.241-.438.613-.43.992a7.723 7.723 0 010 .255c-.008.378.137.75.43.991l1.004.827c.424.35.534.955.26 1.43l-1.298 2.247a1.125 1.125 0 01-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.47 6.47 0 01-.22.128c-.331.183-.581.495-.644.869l-.213 1.281c-.09.543-.56.94-1.11.94h-2.594c-.55 0-1.019-.398-1.11-.94l-.213-1.28c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 01-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 01-1.369-.49l-1.297-2.247a1.125 1.125 0 01.26-1.431l1.004-.827c.292-.24.437-.613.43-.991a6.932 6.932 0 010-.255c.007-.38-.138-.751-.43-.992l-1.004-.827a1.125 1.125 0 01-.26-1.43l1.297-2.247a1.125 1.125 0 011.37-.491l1.216.456c.356.133.751.072 1.076-.124.072-.044.146-.086.22-.128.332-.183.582-.495.644-.869l.214-1.28z"
-                  />
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
-                  />
-                </svg>
-                <span className="flex-1 text-[11px] text-brand-accent">
-                  Asking about:{" "}
-                  <span className="font-semibold">{selectedPart.displayName}</span>
-                </span>
-                <button
-                  onClick={() => selectPart(null)}
-                  className="text-brand-muted transition-colors hover:text-brand-accent"
-                  aria-label="Clear selected part"
-                >
-                  <svg
-                    className="h-3 w-3"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                    strokeWidth={2.5}
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M6 18L18 6M6 6l12 12"
-                    />
-                  </svg>
-                </button>
-              </div>
-            )}
-
-            <div className="flex items-end gap-2">
-              <AutoTextarea
-                value={input}
-                onChange={setInput}
-                onSend={handleSend}
-                disabled={!isConnected}
-              />
-              <button
-                onClick={handleSend}
-                disabled={!isConnected || !input.trim()}
-                aria-label="Send message"
-                className="mb-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-accent font-semibold text-black transition-colors hover:bg-brand-accent/90 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                <svg
-                  className="h-4 w-4 translate-x-0.5"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                  strokeWidth={2.5}
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M6 12L3.269 3.126A59.768 59.768 0 0121.485 12 59.77 0 013.269 20.876L5.999 12zm0 0h7.5"
-                  />
-                </svg>
-              </button>
-            </div>
-            <p className="mt-1.5 text-[10px] text-brand-muted">
-              Enter to send · Shift+Enter for newline
-            </p>
-          </div>
-        </>
-      ) : (
-        <div className="min-h-0 flex-1">
-          <DiagnosisPanel />
-        </div>
+      {!drawerOpen && (
+        <AssistantInputStrip
+          input={input}
+          onInputChange={setInput}
+          onSend={handleSend}
+          onExpand={openDrawer}
+          onFocus={openDrawer}
+          isConnected={isConnected}
+          preview={preview}
+          showNotification={Boolean(unseenAssistant)}
+        />
       )}
+
+      <div
+        className={`absolute bottom-0 left-0 right-0 z-30 flex min-h-[300px] flex-col border-t shadow-2xl transition-transform duration-300 ease-out ${
+          drawerOpen ? "visible translate-y-0" : "invisible translate-y-full pointer-events-none"
+        }`}
+        style={{
+          height: "60%",
+          backgroundColor: `${surfaceTokens.overlay}E6`,
+          borderColor: surfaceTokens.elevated,
+          backdropFilter: "blur(18px)",
+        }}
+        aria-hidden={!drawerOpen}
+      >
+        <div className="flex h-11 shrink-0 items-center justify-between border-b border-brand-border px-3">
+          <div className="flex min-w-0 items-center gap-2">
+            <ChatBubbleIcon className="h-4 w-4 text-brand-accent" />
+            <span className="truncate text-xs font-semibold uppercase tracking-wide text-brand-muted">
+              AutoDiag Assistant
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={closeDrawer}
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-brand-muted transition-colors hover:bg-brand-surface hover:text-brand-text"
+            aria-label="Collapse assistant"
+            title="Collapse assistant"
+          >
+            <CloseIcon />
+          </button>
+        </div>
+
+        <div
+          ref={listRef}
+          className="min-h-0 flex-1 overflow-y-auto py-2 scrollbar-thin scrollbar-track-transparent scrollbar-thumb-brand-border"
+        >
+          {messages.length === 0 ? (
+            <div className="flex h-full flex-col items-center justify-center gap-2 px-5 text-center text-brand-muted">
+              <ChatBubbleIcon className="h-8 w-8 opacity-40" />
+              <p className="text-sm">Scan the vehicle or ask a diagnostic question</p>
+            </div>
+          ) : (
+            messages.map((msg) => <ChatMessage key={msg.id} message={msg} />)
+          )}
+        </div>
+
+        {selectedPart && (
+          <div className="mx-3 mb-2 flex items-center gap-1.5 rounded-lg border border-brand-accent/30 bg-[#001a1a] px-2.5 py-1.5">
+            <span className="text-[11px] text-brand-accent">
+              Context: <span className="font-semibold">{selectedPart.displayName}</span>
+            </span>
+          </div>
+        )}
+
+        <AssistantInputStrip
+          input={input}
+          onInputChange={setInput}
+          onSend={handleSend}
+          onExpand={openDrawer}
+          onFocus={openDrawer}
+          isConnected={isConnected}
+          preview={null}
+          showNotification={false}
+        />
+      </div>
     </div>
   );
 }

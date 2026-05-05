@@ -1,5 +1,78 @@
 ﻿{
   "version": 1,
+  "presets": [
+    {
+      "id": "default_confidence",
+      "label": "Default Confidence",
+      "description": "Baseline high-confidence scenario for repeatable diagnostic testing.",
+      "confidence_hint": "Expected high confidence",
+      "selection": [
+        { "code": "P0101", "statuses": ["stored"] },
+        { "code": "P0230", "statuses": ["stored", "pending"] },
+        { "code": "P0520", "statuses": ["stored"] }
+      ]
+    },
+    {
+      "id": "lean_intake_maf",
+      "label": "Lean Intake / MAF",
+      "description": "Air metering and lean-condition pattern around the intake tract.",
+      "confidence_hint": "Expected boosted confidence",
+      "selection": [
+        { "code": "P0101", "statuses": ["stored"] },
+        { "code": "P0171", "statuses": ["pending"] }
+      ]
+    },
+    {
+      "id": "misfire_lean",
+      "label": "Misfire + Lean",
+      "description": "Cylinder misfire with lean fuel-trim evidence.",
+      "confidence_hint": "Expected boosted confidence",
+      "selection": [
+        { "code": "P0300", "statuses": ["stored"] },
+        { "code": "P0301", "statuses": ["pending"] },
+        { "code": "P0171", "statuses": ["pending"] }
+      ]
+    },
+    {
+      "id": "catalyst_o2_lean",
+      "label": "Catalyst / O2 / Lean",
+      "description": "Emissions aftertreatment scenario with oxygen-sensor and lean-condition context.",
+      "confidence_hint": "Expected boosted confidence",
+      "selection": [
+        { "code": "P0420", "statuses": ["stored"] },
+        { "code": "P0133", "statuses": ["pending"] },
+        { "code": "P0171", "statuses": ["pending"] }
+      ]
+    },
+    {
+      "id": "cooling_sensor_thermostat",
+      "label": "Cooling Sensor / Thermostat",
+      "description": "Cooling-system scenario around thermostat regulation and coolant temperature input.",
+      "confidence_hint": "Expected medium confidence",
+      "selection": [
+        { "code": "P0128", "statuses": ["stored"] },
+        { "code": "P0117", "statuses": ["pending"] }
+      ]
+    },
+    {
+      "id": "evap_small_leak",
+      "label": "EVAP Small Leak",
+      "description": "Low-severity evaporative-emissions leak scenario.",
+      "confidence_hint": "Expected focused low-severity diagnosis",
+      "selection": [
+        { "code": "P0442", "statuses": ["stored"] }
+      ]
+    },
+    {
+      "id": "low_voltage",
+      "label": "Low Voltage",
+      "description": "Charging or control-module supply-voltage scenario.",
+      "confidence_hint": "Expected focused electrical diagnosis",
+      "selection": [
+        { "code": "P0562", "statuses": ["stored"] }
+      ]
+    }
+  ],
   "dtcs": [
     {
       "code": "P0101",

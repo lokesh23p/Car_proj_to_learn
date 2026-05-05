@@ -39,7 +39,7 @@ from backend.agents.tools.rag_retriever import RagRetriever
 _FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures"
 _CORPUS_PATH = _FIXTURES_DIR / "rag_corpus.json"
 
-VEHICLE = "toyota_corolla_2020"
+VEHICLE = "generic_dev_vehicle"
 
 
 @pytest.fixture

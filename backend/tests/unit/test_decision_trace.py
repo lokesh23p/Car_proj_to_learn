@@ -8,7 +8,11 @@ from unittest.mock import AsyncMock, call
 
 import pytest
 
-from backend.knowledge_graph.decision_trace import create_trace, update_outcome
+from backend.knowledge_graph.decision_trace import (
+    canonicalize_outcome_status,
+    create_trace,
+    update_outcome,
+)
 
 
 def _make_client() -> AsyncMock:
@@ -111,6 +115,22 @@ class TestCreateTrace:
 # ── update_outcome ────────────────────────────────────────────────────────────
 
 class TestUpdateOutcome:
+    @pytest.mark.parametrize(
+        ("raw_status", "expected"),
+        [
+            ("confirmed", "confirmed"),
+            ("denied", "denied"),
+            ("partial", "partial"),
+            ("success", "confirmed"),
+            ("failed", "denied"),
+            ("SUCCESS", "confirmed"),
+            ("FAILED", "denied"),
+            ("unknown", "partial"),
+        ],
+    )
+    def test_canonicalize_outcome_status(self, raw_status: str, expected: str) -> None:
+        assert canonicalize_outcome_status(raw_status) == expected
+
     @pytest.mark.asyncio
     async def test_returns_outcome_id_with_prefix(self):
         client = _make_client()
@@ -131,6 +151,13 @@ class TestUpdateOutcome:
         assert params["status"] == "denied"
         # score=0.2 → rating = round(0.2 * 5) = 1
         assert params["rating"] == 1
+
+    @pytest.mark.asyncio
+    async def test_repair_statuses_are_canonicalized_for_reflector_signal(self):
+        client = _make_client()
+        await update_outcome(client, "trace-abc", "success", 1.0)
+        params = client.execute_cypher.call_args.kwargs["params"]
+        assert params["status"] == "confirmed"
 
     @pytest.mark.asyncio
     async def test_rating_clamped_to_1_5(self):

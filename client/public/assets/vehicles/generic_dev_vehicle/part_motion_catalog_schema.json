@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "asset_id": "generic_dev_vehicle",
+  "motions": {
+    "A.B.C": {
+      "removal_axis": [
+        1,
+        0,
+        0
+      ],
+      "explosion_distance": 0.2,
+      "prerequisites": []
+    }
+  }
+}

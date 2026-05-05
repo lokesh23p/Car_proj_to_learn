@@ -10,11 +10,14 @@ import pytest
 
 from backend.adapters.llm_router import LLMResponse
 from backend.agents.knowledge_agent import (
+    KNOWLEDGE_MAX_TOKENS,
     KNOWLEDGE_PROMPT,
+    KNOWLEDGE_TEMPERATURE,
     NO_MATCH_ANSWER,
     KnowledgeAgent,
     _classify_query_type,
     _extract_component_hint,
+    _format_telemetry_context,
 )
 from backend.agents.tools.rag_retriever import (
     RagRetriever,
@@ -45,7 +48,7 @@ def _state_with_question(question: str) -> Any:
     s["make"] = "Toyota"
     s["model"] = "Corolla"
     s["year"] = 2020
-    s["vehicle_profile_id"] = "toyota_corolla_2020"
+    s["vehicle_profile_id"] = "generic_dev_vehicle"
     s["messages"] = [{"role": "user", "content": question}]
     return s
 
@@ -59,11 +62,11 @@ class TestRagRetriever:
         assert path.exists(), f"rag fixtures not found at {path}"
         data = json.loads(path.read_text(encoding="utf-8"))
         assert "text_chunks" in data
-        assert "toyota_corolla_2020" in data["text_chunks"]
+        assert "generic_dev_vehicle" in data["text_chunks"]
 
     def test_search_manual_returns_ranked_hits(self, retriever: RagRetriever) -> None:
         hits = retriever.search_manual(
-            "spark plug torque spec", "toyota_corolla_2020", top_k=5
+            "spark plug torque spec", "generic_dev_vehicle", top_k=5
         )
         assert len(hits) >= 1
         top = hits[0]
@@ -75,13 +78,13 @@ class TestRagRetriever:
         self, retriever: RagRetriever
     ) -> None:
         hits = retriever.search_manual(
-            "quantum entanglement warp drive", "toyota_corolla_2020"
+            "quantum entanglement warp drive", "generic_dev_vehicle"
         )
         assert hits == []
 
     def test_search_diagram_finds_wiring(self, retriever: RagRetriever) -> None:
         hits = retriever.search_diagram(
-            "ignition wiring diagram", "toyota_corolla_2020", top_k=2
+            "ignition wiring diagram", "generic_dev_vehicle", top_k=2
         )
         assert len(hits) >= 1
         assert any("wiring" in h.get("caption", "").lower() for h in hits)
@@ -89,7 +92,7 @@ class TestRagRetriever:
     def test_get_torque_specs_filters_by_component(
         self, retriever: RagRetriever
     ) -> None:
-        specs = retriever.get_torque_specs("spark plug", "toyota_corolla_2020")
+        specs = retriever.get_torque_specs("spark plug", "generic_dev_vehicle")
         assert len(specs) == 1
         assert specs[0]["torque_nm"] == 25
         assert specs[0]["part_uid"].startswith("PWR.ENG.IGN")
@@ -97,11 +100,11 @@ class TestRagRetriever:
     def test_get_torque_specs_unknown_component(
         self, retriever: RagRetriever
     ) -> None:
-        assert retriever.get_torque_specs("flux capacitor", "toyota_corolla_2020") == []
+        assert retriever.get_torque_specs("flux capacitor", "generic_dev_vehicle") == []
 
     def test_hybrid_search_applies_rrf(self, retriever: RagRetriever) -> None:
         hits = retriever.hybrid_search(
-            "spark plug torque", "toyota_corolla_2020", top_k=5
+            "spark plug torque", "generic_dev_vehicle", top_k=5
         )
         assert len(hits) >= 1
         assert "rrf_score" in hits[0]
@@ -113,7 +116,7 @@ class TestRagRetriever:
     @pytest.mark.asyncio
     async def test_run_dispatches_text(self, retriever: RagRetriever) -> None:
         out = await retriever.run(
-            {"query": "spark plug", "vehicle": "toyota_corolla_2020", "kind": "text"}
+            {"query": "spark plug", "vehicle": "generic_dev_vehicle", "kind": "text"}
         )
         assert out["ok"] is True
         assert len(out["results"]) >= 1
@@ -202,6 +205,10 @@ class TestKnowledgeAgentSpec:
         assert len(focus_cmds) == 1
         assert focus_cmds[0]["params"]["part_uid"].startswith("PWR.ENG.IGN")
 
+        call_args = llm.complete.call_args
+        assert call_args.kwargs["max_tokens"] == KNOWLEDGE_MAX_TOKENS == 1200
+        assert call_args.kwargs["temperature"] == KNOWLEDGE_TEMPERATURE == 1.0
+
 
 class TestKnowledgeAgentWiring:
     @pytest.mark.asyncio
@@ -262,7 +269,7 @@ class TestKnowledgeAgentNoMatch:
             llm=_llm_returning_text("x"), tools={"rag_retriever": retriever}
         )
         state = empty_state("s")
-        state["vehicle_profile_id"] = "toyota_corolla_2020"
+        state["vehicle_profile_id"] = "generic_dev_vehicle"
         result = await agent.execute(state)
         assert result["next_agent"] == "END"
         assert result["audit_log"][-1]["outputs"]["note"].startswith("no user message")
@@ -288,6 +295,105 @@ class TestKnowledgeAgentLLMFailure:
         assert msg["citations"]
         entry = result["audit_log"][-1]
         assert entry["outputs"]["llm_error"] is not None
+
+
+# ── RAG-disabled LLM fallback ────────────────────────────────────────
+
+
+class TestKnowledgeAgentRagDisabled:
+    @pytest.mark.asyncio
+    async def test_rag_disabled_calls_llm_not_static_message(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When AUTODIAG_DISABLE_RAG=1, the LLM is called and its response is used
+        instead of the static NO_MATCH_ANSWER string. Routes to END to avoid
+        supervisor ↔ knowledge ping-pong."""
+        monkeypatch.setenv("AUTODIAG_DISABLE_RAG", "1")
+        llm_reply = "P0301 is a cylinder 1 misfire. Check spark plug and ignition coil."
+        llm = _llm_returning_text(llm_reply)
+        agent = KnowledgeAgent(llm=llm, tools={})
+        state = _state_with_question("What does P0301 mean?")
+        result = await agent.execute(state)
+
+        msg = result["messages"][-1]
+        assert msg["role"] == "assistant"
+        assert msg["content"] == llm_reply
+        assert msg["content"] != NO_MATCH_ANSWER
+        llm.complete.assert_called_once()
+        call_args = llm.complete.call_args
+        assert call_args.kwargs["max_tokens"] == KNOWLEDGE_MAX_TOKENS == 1200
+        assert call_args.kwargs["temperature"] == KNOWLEDGE_TEMPERATURE == 1.0
+        assert result["next_agent"] == "END"
+
+    @pytest.mark.asyncio
+    async def test_rag_disabled_injects_dtc_telemetry(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When AUTODIAG_DISABLE_RAG=1 and state has DTCs, the system message
+        sent to the LLM must contain the DTC code."""
+        monkeypatch.setenv("AUTODIAG_DISABLE_RAG", "1")
+        llm = _llm_returning_text("Cylinder 1 misfire means the combustion is incomplete.")
+        agent = KnowledgeAgent(llm=llm, tools={})
+        state = _state_with_question("explain my fault code")
+        state["dtc_codes"] = [
+            {"code": "P0301", "description": "Cylinder 1 misfire", "severity": "critical", "pending": False}
+        ]
+        await agent.execute(state)
+
+        call_args = llm.complete.call_args
+        messages = call_args.kwargs.get("messages") or call_args.args[0]
+        system_msg = next(m for m in messages if m["role"] == "system")
+        assert "P0301" in system_msg["content"]
+        assert "Cylinder 1 misfire" in system_msg["content"]
+        assert "at most 6 concise checks" in system_msg["content"]
+        assert "Stop after the checklist" in system_msg["content"]
+        assert "Do not claim manual citations" in system_msg["content"]
+
+    @pytest.mark.asyncio
+    async def test_rag_disabled_no_llm_returns_fallback(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When AUTODIAG_DISABLE_RAG=1 but no LLM is configured, still return
+        NO_MATCH_ANSWER (not an exception)."""
+        monkeypatch.setenv("AUTODIAG_DISABLE_RAG", "1")
+        agent = KnowledgeAgent(llm=None, tools={})
+        state = _state_with_question("What does P0301 mean?")
+        result = await agent.execute(state)
+
+        msg = result["messages"][-1]
+        assert msg["content"] == NO_MATCH_ANSWER
+        assert result["next_agent"] == "END"
+
+
+# ── _format_telemetry_context ─────────────────────────────────────────
+
+
+class TestFormatTelemetryContext:
+    def test_empty_state_returns_empty_string(self) -> None:
+        state = empty_state("s")
+        assert _format_telemetry_context(state) == ""
+
+    def test_vehicle_identity(self) -> None:
+        state = empty_state("s")
+        state["make"] = "Toyota"
+        state["model"] = "Corolla"
+        state["year"] = 2020
+        ctx = _format_telemetry_context(state)
+        assert "Toyota" in ctx and "Corolla" in ctx and "2020" in ctx
+
+    def test_dtcs_included(self) -> None:
+        state = empty_state("s")
+        state["dtc_codes"] = [
+            {"code": "P0420", "description": "Catalyst efficiency", "severity": "warning", "pending": False}
+        ]
+        ctx = _format_telemetry_context(state)
+        assert "P0420" in ctx and "Catalyst efficiency" in ctx
+
+    def test_sensors_included(self) -> None:
+        state = empty_state("s")
+        state["sensor_readings"] = [{"pid": "0C", "name": "rpm", "value": 850.0, "unit": "RPM", "timestamp": 0.0}]
+        ctx = _format_telemetry_context(state)
+        assert "rpm" in ctx and "850" in ctx
 
 
 # ── prompt sanity ────────────────────────────────────────────────────

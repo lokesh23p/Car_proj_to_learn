@@ -10,9 +10,9 @@ from backend.agents.tools.dtc_resolver import DtcResolver, _default_assets_root
 
 @pytest.fixture
 def assets_root() -> Path:
-    """Real assets directory shipped with the repo (toyota_corolla_2020)."""
+    """Real assets directory shipped with the repo (generic_dev_vehicle)."""
     root = _default_assets_root()
-    assert (root / "toyota_corolla_2020" / "dtc_mesh_map.json").exists()
+    assert (root / "generic_dev_vehicle" / "dtc_mesh_map.json").exists()
     return root
 
 
@@ -23,32 +23,32 @@ def resolver(assets_root: Path) -> DtcResolver:
 
 class TestExactMatch:
     def test_p0301_resolves(self, resolver: DtcResolver) -> None:
-        result = resolver.resolve("P0301", "toyota_corolla_2020")
+        result = resolver.resolve("P0301", "generic_dev_vehicle")
         assert result["ok"] is True
         assert result["match_type"] == "exact"
         assert result["inferred"] is False
-        assert "PWR.ENG.IGN.CYLHEAD.SPARKPLUG.CYL1" in result["part_uids"]
-        assert "PWR.ENG.IGN.CYLHEAD.COIL.CYL1" in result["part_uids"]
+        assert "PWR.ENG.IGN.SPARKPLUG.CYL1" in result["part_uids"]
+        assert "PWR.ENG.PST.PISTON.CYL1" in result["part_uids"]
         assert result["severity"] == "warning"
         assert "Misfire" in result["description"]
 
     def test_case_insensitive(self, resolver: DtcResolver) -> None:
-        a = resolver.resolve("p0301", "toyota_corolla_2020")
-        b = resolver.resolve("P0301", "toyota_corolla_2020")
+        a = resolver.resolve("p0301", "generic_dev_vehicle")
+        b = resolver.resolve("P0301", "generic_dev_vehicle")
         assert a["part_uids"] == b["part_uids"]
 
     def test_co_occurs_with_populated(self, resolver: DtcResolver) -> None:
-        result = resolver.resolve("P0301", "toyota_corolla_2020")
+        result = resolver.resolve("P0301", "generic_dev_vehicle")
         assert "P0300" in result["co_occurs_with"]
 
     def test_critical_severity(self, resolver: DtcResolver) -> None:
-        result = resolver.resolve("C0035", "toyota_corolla_2020")
+        result = resolver.resolve("C0035", "generic_dev_vehicle")
         assert result["severity"] == "critical"
 
 
 class TestPrefixFallback:
     def test_unknown_p03xx_falls_back_to_ignition_parts(self, resolver: DtcResolver) -> None:
-        result = resolver.resolve("P0307", "toyota_corolla_2020")  # not in map
+        result = resolver.resolve("P0307", "generic_dev_vehicle")  # not in map
         assert result["ok"] is True
         assert result["match_type"] == "prefix"
         assert result["inferred"] is True
@@ -56,7 +56,7 @@ class TestPrefixFallback:
         assert any("SPARKPLUG" in p for p in result["part_uids"])
 
     def test_unknown_completely_returns_miss(self, resolver: DtcResolver) -> None:
-        result = resolver.resolve("Z9999", "toyota_corolla_2020")
+        result = resolver.resolve("Z9999", "generic_dev_vehicle")
         assert result["ok"] is False
         assert result["match_type"] == "none"
         assert result["part_uids"] == []
@@ -66,7 +66,7 @@ class TestRunInterface:
     @pytest.mark.asyncio
     async def test_run_dispatches_to_resolve(self, resolver: DtcResolver) -> None:
         result = await resolver.run(
-            {"dtc_code": "P0301", "vehicle_profile_id": "toyota_corolla_2020"}
+            {"dtc_code": "P0301", "vehicle_profile_id": "generic_dev_vehicle"}
         )
         assert result["ok"] is True
         assert result["code"] == "P0301"
@@ -105,5 +105,5 @@ class TestPreloadedAndMissing:
 
     def test_caches_loaded_map(self, assets_root: Path) -> None:
         r = DtcResolver(assets_root=assets_root)
-        r.resolve("P0301", "toyota_corolla_2020")
-        assert "toyota_corolla_2020" in r._cache  # type: ignore[attr-defined]
+        r.resolve("P0301", "generic_dev_vehicle")
+        assert "generic_dev_vehicle" in r._cache  # type: ignore[attr-defined]

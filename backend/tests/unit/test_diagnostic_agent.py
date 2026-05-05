@@ -1,6 +1,7 @@
 """Unit tests for backend.agents.diagnostic_agent — pipeline + confidence gate."""
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 import json
 from pathlib import Path
 from typing import Any
@@ -14,7 +15,10 @@ from backend.agents.diagnostic_agent import (
     DiagnosticAgent,
     GATE_AUTO,
     GATE_HUMAN,
+    _build_safety_context,
     _extract_json_object,
+    _filter_recent_anomalies,
+    _format_anomaly_block,
 )
 from backend.agents.tools.dtc_resolver import DtcResolver, _default_assets_root
 from backend.core.state import empty_state
@@ -57,7 +61,7 @@ def _state_with_dtcs(*codes: str) -> Any:
     s["model"] = "Corolla"
     s["year"] = 2020
     s["vin"] = "JTDEPRAE1LJ012345"
-    s["vehicle_profile_id"] = "toyota_corolla_2020"
+    s["vehicle_profile_id"] = "generic_dev_vehicle"
     s["dtc_codes"] = [
         {"code": c, "description": "", "severity": "warning", "pending": False}
         for c in codes
@@ -480,7 +484,7 @@ class TestAuditAndState:
             tools={"dtc_resolver": resolver, "obd_scanner": scanner},
         )
         state = empty_state("s")
-        state["vehicle_profile_id"] = "toyota_corolla_2020"
+        state["vehicle_profile_id"] = "generic_dev_vehicle"
         result = await agent.execute(state)
         scanner.run.assert_awaited_once()
         assert result["dtc_codes"][0]["code"] == "P0301"
@@ -646,3 +650,376 @@ class TestParseDiagnosesTolerance:
         alts = parsed[0]["alternatives"]
         assert len(alts) == 1
         assert alts[0]["label"] == "Valid alt"
+
+
+# ── _format_anomaly_block ────────────────────────────────────────────
+
+
+class TestFormatAnomalyBlock:
+    """_format_anomaly_block must render PID identity for all three anomaly types.
+
+    The sensor agent never writes a 'sensor' key — it writes 'pid' and 'name'.
+    This test guards against the regression where a.get('sensor') produces None
+    in the diagnostic LLM prompt, hiding which PID is anomalous.
+    """
+
+    # Exact shapes produced by sensor_agent.py for each detection method.
+    _THRESHOLD = {
+        "pid": "COOLANT_TEMP",
+        "name": "coolant_temp",
+        "type": "threshold",
+        "method": "threshold",
+        "severity": "critical",
+        "value": 118.0,
+        "threshold": 115.0,
+        "band": "above_critical_high",
+        "unit": "°C",
+    }
+    # Note: method="zscore" (no underscore), type="z_score" (with underscore).
+    _ZSCORE = {
+        "pid": "SHORT_FUEL_TRIM",
+        "name": "short_fuel_trim",
+        "type": "z_score",
+        "method": "zscore",
+        "severity": "high",
+        "value": 12.5,
+        "z_score": 4.2,
+        "mean": 2.1,
+        "std": 3.8,
+        "score": 4.2,
+    }
+    _IFOREST = {
+        "pid": "multivariate",
+        "name": "multivariate_outlier",
+        "type": "isolation_forest",
+        "method": "isolation_forest",
+        "severity": "high",
+        "anomaly_score": 0.82,
+        "score": 0.82,
+        "n_samples": 250,
+        "n_features": 5,
+        "feature_pids": ["COOLANT_TEMP", "RPM", "SHORT_FUEL_TRIM", "LOAD", "MAP"],
+    }
+
+    def test_no_none_in_output_for_all_three_types(self) -> None:
+        result = _format_anomaly_block([self._THRESHOLD, self._ZSCORE, self._IFOREST])
+        assert "None" not in result, (
+            f"'None' appeared in anomaly block — likely a.get('sensor') was used "
+            f"instead of a.get('pid') or a.get('name').\nActual output:\n{result}"
+        )
+
+    def test_threshold_pid_name_rendered(self) -> None:
+        result = _format_anomaly_block([self._THRESHOLD])
+        assert "COOLANT_TEMP" in result
+        assert "(threshold)" in result
+        assert "severity=critical" in result
+        assert "value=" in result
+        assert "threshold=" in result
+
+    def test_zscore_pid_name_and_stats_rendered(self) -> None:
+        result = _format_anomaly_block([self._ZSCORE])
+        assert "SHORT_FUEL_TRIM" in result
+        # type label must be "z_score", not "zscore" (method key uses no underscore)
+        assert "(z_score)" in result
+        assert "severity=high" in result
+        assert "z=" in result
+        assert "mean=" in result
+        assert "std=" in result
+
+    def test_iforest_pid_and_anomaly_score_rendered(self) -> None:
+        result = _format_anomaly_block([self._IFOREST])
+        assert "multivariate" in result
+        assert "(isolation_forest)" in result
+        assert "severity=high" in result
+        assert "anomaly_score=" in result
+
+    def test_empty_list_returns_none_string(self) -> None:
+        assert _format_anomaly_block([]) == "(none)"
+
+    def test_all_three_lines_present(self) -> None:
+        result = _format_anomaly_block([self._THRESHOLD, self._ZSCORE, self._IFOREST])
+        lines = result.strip().splitlines()
+        assert len(lines) == 3
+
+    def test_filters_stale_anomalies_without_mutating_state(self) -> None:
+        now = datetime.now(UTC).replace(tzinfo=None)
+        recent = [
+            {
+                **self._THRESHOLD,
+                "pid": f"RECENT_{i}",
+                "timestamp": (now - timedelta(seconds=10)).isoformat(),
+            }
+            for i in range(3)
+        ]
+        stale = [
+            {
+                **self._ZSCORE,
+                "pid": f"STALE_{i}",
+                "timestamp": (now - timedelta(minutes=5)).isoformat(),
+            }
+            for i in range(2)
+        ]
+        state = empty_state("s")
+        state["anomaly_flags"] = recent + stale
+
+        filtered = _filter_recent_anomalies(state["anomaly_flags"], now=now)
+        result = _format_anomaly_block(filtered)
+
+        assert len(filtered) == 3
+        assert "RECENT_0" in result
+        assert "RECENT_1" in result
+        assert "RECENT_2" in result
+        assert "STALE_0" not in result
+        assert "STALE_1" not in result
+        assert len(state["anomaly_flags"]) == 5
+
+    def test_format_includes_age_indicator(self) -> None:
+        now = datetime.now(UTC).replace(tzinfo=None)
+        result = _format_anomaly_block(
+            [{**self._THRESHOLD, "timestamp": (now - timedelta(seconds=15)).isoformat()}],
+            now=now,
+        )
+        assert "[15s ago]" in result
+
+    def test_format_includes_uppercase_trend(self) -> None:
+        result = _format_anomaly_block([{**self._THRESHOLD, "trend": "rising"}])
+        assert "trend=RISING" in result
+
+
+# ── safety_context building ──────────────────────────────────────────
+
+
+class TestBuildSafetyContext:
+    """_build_safety_context must extract critical anomalies into human-readable warnings."""
+
+    _COOLANT_RISING = {
+        "pid": "COOLANT_TEMP",
+        "name": "coolant_temp",
+        "type": "threshold",
+        "severity": "critical",
+        "value": 118.0,
+        "threshold": 115.0,
+        "trend": "rising",
+    }
+    _RPM_STABLE = {
+        "pid": "RPM",
+        "name": "rpm",
+        "type": "threshold",
+        "severity": "critical",
+        "value": 7500.0,
+        "threshold": 7000.0,
+        "trend": "stable",
+    }
+    _FUEL_WARNING = {
+        "pid": "FUEL_PRESSURE",
+        "name": "fuel_pressure",
+        "type": "threshold",
+        "severity": "warning",
+        "value": 55.0,
+        "threshold": 58.0,
+        "trend": "rising",
+    }
+    _BATTERY_CRITICAL_NO_TREND = {
+        "pid": "BATTERY_VOLTAGE",
+        "name": "battery_voltage",
+        "type": "threshold",
+        "severity": "critical",
+        "value": 10.2,
+        "threshold": 11.5,
+    }
+
+    def test_empty_anomalies_returns_empty_list(self) -> None:
+        assert _build_safety_context([]) == []
+
+    def test_only_warning_severity_anomalies_returns_empty_list(self) -> None:
+        result = _build_safety_context([self._FUEL_WARNING])
+        assert result == [], "warning-severity anomalies must not appear in safety_context"
+
+    def test_critical_rising_produces_critical_rising_string(self) -> None:
+        result = _build_safety_context([self._COOLANT_RISING])
+        assert len(result) == 1
+        msg = result[0]
+        assert "CRITICAL" in msg
+        assert "RISING" in msg
+        assert "118.0" in msg
+
+    def test_critical_rising_uses_coolant_safety_action(self) -> None:
+        result = _build_safety_context([self._COOLANT_RISING])
+        assert any("Turn off engine immediately" in s for s in result)
+
+    def test_critical_non_rising_produces_warning_with_threshold(self) -> None:
+        result = _build_safety_context([self._RPM_STABLE])
+        assert len(result) == 1
+        msg = result[0]
+        assert "WARNING" in msg
+        assert "critical threshold" in msg
+        assert "7000.0" in msg
+
+    def test_critical_non_rising_uses_rpm_safety_action(self) -> None:
+        result = _build_safety_context([self._RPM_STABLE])
+        assert any("Do not rev engine" in s for s in result)
+
+    def test_critical_no_trend_treated_as_non_rising(self) -> None:
+        result = _build_safety_context([self._BATTERY_CRITICAL_NO_TREND])
+        assert len(result) == 1
+        assert "CRITICAL" not in result[0] or "RISING" not in result[0]
+        assert "WARNING" in result[0] or "battery_voltage" in result[0].lower()
+
+    def test_critical_no_trend_uses_battery_safety_action(self) -> None:
+        result = _build_safety_context([self._BATTERY_CRITICAL_NO_TREND])
+        assert any("electrical short" in s for s in result)
+
+    def test_multiple_critical_anomalies_all_included(self) -> None:
+        result = _build_safety_context([self._COOLANT_RISING, self._RPM_STABLE])
+        assert len(result) == 2
+
+    def test_warning_anomaly_mixed_with_critical_excludes_warning(self) -> None:
+        result = _build_safety_context([self._COOLANT_RISING, self._FUEL_WARNING])
+        assert len(result) == 1
+        assert any("COOLANT_TEMP" in s for s in result)
+        assert not any("FUEL_PRESSURE" in s for s in result)
+
+    def test_unknown_pid_uses_default_action(self) -> None:
+        anomaly = {
+            "pid": "ODD_SENSOR_XYZ",
+            "name": "odd_sensor_xyz",
+            "type": "threshold",
+            "severity": "critical",
+            "value": 999.0,
+            "threshold": 100.0,
+            "trend": "stable",
+        }
+        result = _build_safety_context([anomaly])
+        assert len(result) == 1
+        assert any("caution" in s.lower() or "abnormal" in s.lower() for s in result)
+
+
+class TestSafetyContextAttachedToDiagnoses:
+    """DiagnosticAgent.execute() must stamp safety_context onto every diagnosis."""
+
+    @pytest.mark.asyncio
+    async def test_no_anomalies_gives_empty_safety_context(
+        self, resolver: DtcResolver
+    ) -> None:
+        agent = DiagnosticAgent(
+            llm=_llm_returning_json({
+                "diagnoses": [{
+                    "cause": "Spark plug fouled",
+                    "confidence": 0.9,
+                    "evidence": [],
+                    "affected_part_uids": ["PWR.ENG.IGN.CYLHEAD.SPARKPLUG.CYL1"],
+                    "severity": "warning",
+                    "recommended_action": "Replace spark plug",
+                }]
+            }),
+            tools={"dtc_resolver": resolver},
+        )
+        state = _state_with_dtcs("P0301")
+        result = await agent.execute(state)
+        for diag in result["diagnoses"]:
+            assert diag.get("safety_context") == []
+
+    @pytest.mark.asyncio
+    async def test_critical_rising_anomaly_attached_to_diagnosis(
+        self, resolver: DtcResolver
+    ) -> None:
+        agent = DiagnosticAgent(
+            llm=_llm_returning_json({
+                "diagnoses": [{
+                    "cause": "Overheating condition",
+                    "confidence": 0.9,
+                    "evidence": [],
+                    "affected_part_uids": ["PWR.ENG.COOL.THERMOSTAT"],
+                    "severity": "critical",
+                    "recommended_action": "Check cooling system",
+                }]
+            }),
+            tools={"dtc_resolver": resolver},
+        )
+        state = _state_with_dtcs("P0217")
+        state["anomaly_flags"] = [{
+            "pid": "COOLANT_TEMP",
+            "name": "coolant_temp",
+            "type": "threshold",
+            "severity": "critical",
+            "value": 118.0,
+            "threshold": 115.0,
+            "trend": "rising",
+        }]
+        result = await agent.execute(state)
+        safety = result["diagnoses"][0].get("safety_context", [])
+        assert len(safety) >= 1
+        assert any("CRITICAL" in s and "RISING" in s for s in safety)
+        assert any("Turn off engine" in s for s in safety)
+
+    @pytest.mark.asyncio
+    async def test_warning_anomaly_not_in_safety_context(
+        self, resolver: DtcResolver
+    ) -> None:
+        agent = DiagnosticAgent(
+            llm=_llm_returning_json({
+                "diagnoses": [{
+                    "cause": "Fuel pressure low",
+                    "confidence": 0.9,
+                    "evidence": [],
+                    "affected_part_uids": ["PWR.ENG.FUEL.INJ.CYL1"],
+                    "severity": "warning",
+                    "recommended_action": "Check fuel pressure",
+                }]
+            }),
+            tools={"dtc_resolver": resolver},
+        )
+        state = _state_with_dtcs("P0087")
+        state["anomaly_flags"] = [{
+            "pid": "FUEL_PRESSURE",
+            "name": "fuel_pressure",
+            "severity": "warning",
+            "value": 55.0,
+            "threshold": 58.0,
+            "trend": "rising",
+        }]
+        result = await agent.execute(state)
+        for diag in result["diagnoses"]:
+            assert diag.get("safety_context") == []
+
+    @pytest.mark.asyncio
+    async def test_safety_context_same_on_all_diagnoses(
+        self, resolver: DtcResolver
+    ) -> None:
+        agent = DiagnosticAgent(
+            llm=_llm_returning_json({
+                "diagnoses": [
+                    {
+                        "cause": "Primary cause",
+                        "confidence": 0.9,
+                        "evidence": [],
+                        "affected_part_uids": ["PWR.ENG.IGN.CYLHEAD.SPARKPLUG.CYL1"],
+                        "severity": "warning",
+                        "recommended_action": "Inspect spark plug",
+                    },
+                    {
+                        "cause": "Secondary cause",
+                        "confidence": 0.6,
+                        "evidence": [],
+                        "affected_part_uids": ["PWR.ENG.IGN.CYLHEAD.COIL.CYL1"],
+                        "severity": "warning",
+                        "recommended_action": "Inspect coil",
+                    },
+                ]
+            }),
+            tools={"dtc_resolver": resolver},
+        )
+        state = _state_with_dtcs("P0301")
+        state["anomaly_flags"] = [{
+            "pid": "COOLANT_TEMP",
+            "name": "coolant_temp",
+            "severity": "critical",
+            "value": 118.0,
+            "threshold": 115.0,
+            "trend": "rising",
+        }]
+        result = await agent.execute(state)
+        contexts = [d.get("safety_context") for d in result["diagnoses"]]
+        assert all(c == contexts[0] for c in contexts), (
+            "All diagnoses must share the same safety_context"
+        )
