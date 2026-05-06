@@ -257,7 +257,7 @@ class TestTroubleshootAgentHappyPath:
                 }
             ],
         }
-        TroubleshootAgent.queue_step_commands(state, step)
+        TroubleshootAgent(tools={}).queue_step_commands(state, step)
         methods = [c["method"] for c in state["pending_commands"]]
         assert "explode_to_part" not in methods
         assert "highlight_parts" in methods
@@ -278,7 +278,7 @@ class TestTroubleshootAgentHappyPath:
                 }
             ],
         }
-        TroubleshootAgent.queue_step_commands(state, step)
+        TroubleshootAgent(tools={}).queue_step_commands(state, step)
         explode = [c for c in state["pending_commands"] if c["method"] == "explode_to_part"]
         assert len(explode) == 1
         assert explode[0]["params"]["up_to_step"] == 2
@@ -292,7 +292,7 @@ class TestTroubleshootAgentHappyPath:
             "3d_action": "explode",
             "motion": [],
         }
-        TroubleshootAgent.queue_step_commands(state, step)
+        TroubleshootAgent(tools={}).queue_step_commands(state, step)
         methods = [c["method"] for c in state["pending_commands"]]
         assert "explode_to_part" not in methods
         assert "highlight_parts" in methods
@@ -916,8 +916,6 @@ class TestQueueStepCommandsValidationGate:
 
     @pytest.fixture()
     def validator(self, tmp_path: Path) -> "PartValidation":
-        from backend.agents.tools.part_validation import PartValidation
-
         profile_dir = tmp_path / "test_vehicle"
         profile_dir.mkdir()
         dtc_map = {
