@@ -869,7 +869,7 @@ class TroubleshootAgent(AgentInterface):
 
         # Validation gate: drop UIDs not registered in the vehicle's known assets.
         # Degrades gracefully when no validator or no profile_id is available.
-        validator = self.tools.get("part_validation") if self.tools else None
+        validator = self.tools.get("part_validation")
         profile_id = str(state.get("vehicle_profile_id") or "")
         if validator is not None and profile_id:
             result = validator.validate(profile_id, part_uids)
@@ -886,7 +886,7 @@ class TroubleshootAgent(AgentInterface):
                 logger.warning(
                     "queue_step_commands: no valid part_uids remain for step %s "
                     "— skipping 3D commands",
-                    step.get("index"),
+                    step.get("index") or 0,
                 )
                 return
 
