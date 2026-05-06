@@ -100,8 +100,8 @@ class TestRepairPlanner:
         assert result["sequence_key"] == "spark_plug_cyl1"
         assert result["match_type"] in ("trailing_segment", "exact")
         assert len(result["steps"]) == 4
-        # Step 1 touches the engine cover
-        assert "PWR.ENG.COVER.MAIN.TOP" in result["steps"][0]["part_uids"]
+        # Step 1 opens the bonnet
+        assert "BDY.EXT.PNL.BONNET" in result["steps"][0]["part_uids"]
 
     def test_no_sequence_for_unknown_part(self, planner: RepairPlanner) -> None:
         result = planner.plan("PWR.ENG.ZZZ.UNKNOWN", "generic_dev_vehicle")
@@ -419,7 +419,7 @@ class TestTroubleshootFallback:
         # Falls back to the raw JSON sequence
         steps = result["repair_steps"]
         assert len(steps) == 4
-        assert "engine cover" in steps[0]["instruction"].lower()
+        assert "bonnet" in steps[0]["instruction"].lower()
         entry = result["audit_log"][-1]
         assert entry["outputs"]["llm_error"] is not None
 

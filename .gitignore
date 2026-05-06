@@ -137,3 +137,4 @@ userjourney.pdf
 tools/
 .tmp/
 docs/
+/.claude/worktrees

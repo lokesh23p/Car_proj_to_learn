@@ -287,6 +287,46 @@
         "PWR.FUEL.THRT.THROTTLE_BODY"
       ]
     },
+    "PWR.ENG.IGN.CYLHEAD.COIL.CYL1": {
+      "removal_axis": [0, 1, 0],
+      "explosion_distance": 0.6,
+      "prerequisites": ["BDY.EXT.PNL.BONNET"]
+    },
+    "PWR.ENG.IGN.CYLHEAD.COIL.CYL2": {
+      "removal_axis": [0, 1, 0],
+      "explosion_distance": 0.6,
+      "prerequisites": ["BDY.EXT.PNL.BONNET"]
+    },
+    "PWR.ENG.IGN.CYLHEAD.COIL.CYL3": {
+      "removal_axis": [0, 1, 0],
+      "explosion_distance": 0.6,
+      "prerequisites": ["BDY.EXT.PNL.BONNET"]
+    },
+    "PWR.ENG.IGN.CYLHEAD.COIL.CYL4": {
+      "removal_axis": [0, 1, 0],
+      "explosion_distance": 0.6,
+      "prerequisites": ["BDY.EXT.PNL.BONNET"]
+    },
+    "PWR.ENG.IGN.HARNESS.CYL1": {
+      "removal_axis": [1, 0, 0],
+      "explosion_distance": 0.3,
+      "prerequisites": []
+    },
+    "PWR.ENG.IGN.HARNESS.CYL2": {
+      "removal_axis": [1, 0, 0],
+      "explosion_distance": 0.3,
+      "prerequisites": []
+    },
+    "PWR.ENG.IGN.HARNESS.CYL3": {
+      "removal_axis": [1, 0, 0],
+      "explosion_distance": 0.3,
+      "prerequisites": []
+    },
+    "PWR.ENG.IGN.HARNESS.CYL4": {
+      "removal_axis": [1, 0, 0],
+      "explosion_distance": 0.3,
+      "prerequisites": []
+    },
     "PWR.ENG.IGN.SPARKPLUG.CYL1": {
       "removal_axis": [
         0,
@@ -453,6 +493,15 @@
         0
       ],
       "explosion_distance": 2,
+      "prerequisites": []
+    },
+    "PWR.ENG.COVER.MAIN.TOP": {
+      "removal_axis": [
+        0,
+        1,
+        0
+      ],
+      "explosion_distance": 0.4,
       "prerequisites": []
     },
     "BDY.EXT.PNL.BONNET": {

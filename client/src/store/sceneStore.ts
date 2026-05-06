@@ -174,6 +174,10 @@ export const useSceneStore = create<SceneState>((set, get) => ({
       const next = new Map(s.highlights);
       const now = Date.now();
       for (const uid of partUids) {
+        if (!s.partRegistry.has(uid)) {
+          console.warn(`[applyHighlights] unknown part UID skipped: "${uid}"`);
+          continue;
+        }
         next.set(uid, { partUid: uid, severity, pulseSpeed, startedAt: now });
       }
       return { highlights: next };

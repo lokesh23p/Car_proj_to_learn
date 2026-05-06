@@ -60,6 +60,7 @@ class Diagnosis(TypedDict, total=False):
     id: str
     summary: str
     root_cause_part_uid: str | None
+    affected_part_uids: list[str]       # all part UIDs implicated by this diagnosis
     confidence: float                # 0.0 .. 1.0
     evidence: list[str]
     alternatives: list[dict[str, Any]]
@@ -68,16 +69,21 @@ class Diagnosis(TypedDict, total=False):
     safety_context: list[str]        # critical-anomaly warnings built by diagnostic agent
 
 
-class RepairStep(TypedDict, total=False):
+class _RepairStepRequired(TypedDict):
+    """Fields that every RepairStep must provide."""
+
+    part_uids: list[str]
+    instruction: str
+    index: int
+
+
+class RepairStep(_RepairStepRequired, total=False):
     """One step in a repair / troubleshooting procedure."""
 
-    index: int
-    instruction: str
     tools: list[str]
     torque_nm: float | None
     warning: str | None
     estimated_minutes: int
-    part_uids: list[str]
     outcome: str | None
     outcome_details: str | None
     blocked: bool

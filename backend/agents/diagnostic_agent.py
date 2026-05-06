@@ -655,6 +655,21 @@ class DiagnosticAgent(AgentInterface):
         affected = list(top.get("affected_part_uids") or [])
         if not affected:
             return
+        validator = self.tools.get("part_validation")
+        profile_id = str(state.get("vehicle_profile_id") or "")
+        if validator is not None and profile_id:
+            result = validator.validate(profile_id, affected)
+            invalid = list(result.get("invalid") or [])
+            if invalid:
+                logger.warning(
+                    "_emit_3d_commands: dropping %d unknown part_uid(s) for %s: %s",
+                    len(invalid),
+                    profile_id,
+                    ", ".join(invalid),
+                )
+            affected = list(result.get("valid") or [])
+        if not affected:
+            return
         commands = state.setdefault("pending_commands", [])  # type: ignore[typeddict-item]
         commands.append(
             {

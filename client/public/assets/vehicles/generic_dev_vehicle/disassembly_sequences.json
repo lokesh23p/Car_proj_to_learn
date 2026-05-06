@@ -314,6 +314,50 @@
         }
       ]
     },
+    "ignition_coil_cyl1": {
+      "title": "Replace Ignition Coil — Cylinder 1",
+      "estimated_minutes": 15,
+      "required_tools": [
+        "10mm socket",
+        "ratchet",
+        "trim pry tool"
+      ],
+      "steps": [
+        {
+          "index": 1,
+          "instruction": "Open the bonnet and secure the prop rod.",
+          "part_uids": ["BDY.EXT.PNL.BONNET"],
+          "removal_axis": [0, 1, 0],
+          "explosion_distance": 0.4
+        },
+        {
+          "index": 2,
+          "instruction": "Disconnect the cylinder 1 coil electrical connector — squeeze the tab and pull straight back.",
+          "part_uids": ["PWR.ENG.IGN.HARNESS.CYL1"],
+          "removal_axis": [1, 0, 0],
+          "explosion_distance": 0.3,
+          "warning": "Grasp the connector body only; never pull on the wires."
+        },
+        {
+          "index": 3,
+          "instruction": "Remove the 10mm retention bolt, then pull the ignition coil straight up out of the spark plug well.",
+          "part_uids": ["PWR.ENG.IGN.CYLHEAD.COIL.CYL1"],
+          "removal_axis": [0, 1, 0],
+          "explosion_distance": 0.6,
+          "tools": ["10mm socket", "ratchet"],
+          "warning": "Twist gently if stuck — never pry against the cylinder head."
+        },
+        {
+          "index": 4,
+          "instruction": "Press new coil fully into the well, torque retention bolt to 10 Nm, reconnect electrical connector.",
+          "part_uids": ["PWR.ENG.IGN.CYLHEAD.COIL.CYL1"],
+          "removal_axis": [0, 1, 0],
+          "explosion_distance": -0.6,
+          "tools": ["10mm socket", "torque wrench"],
+          "torque_nm": 10
+        }
+      ]
+    },
     "air_filter_replacement": {
       "title": "Replace Air Filter Element",
       "estimated_minutes": 15,
