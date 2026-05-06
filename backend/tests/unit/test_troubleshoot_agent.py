@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from backend.adapters.llm_router import LLMResponse
+from backend.agents.tools.part_validation import PartValidation
 from backend.agents.tools.rag_retriever import RagRetriever, _default_fixtures_path
 from backend.agents.tools.repair_planner import (
     RepairPlanner,
@@ -905,3 +906,100 @@ class TestSafetyContextInTroubleshoot:
         steps = result["repair_steps"]
         assert steps[0]["index"] == 1
         assert not any(s.get("is_safety_step") for s in steps)
+
+
+# ── queue_step_commands validation gate ──────────────────────────────
+
+
+class TestQueueStepCommandsValidationGate:
+    """Ensure queue_step_commands validates part_uids before emitting 3D commands."""
+
+    @pytest.fixture()
+    def validator(self, tmp_path: Path) -> "PartValidation":
+        from backend.agents.tools.part_validation import PartValidation
+
+        profile_dir = tmp_path / "test_vehicle"
+        profile_dir.mkdir()
+        dtc_map = {
+            "dtcs": {
+                "P0301": {
+                    "part_uids": ["PWR.ENG.IGN.SPARKPLUG.CYL1", "PWR.ENG.COVER.MAIN.TOP"],
+                    "primary_part_uid": "PWR.ENG.IGN.SPARKPLUG.CYL1",
+                }
+            }
+        }
+        (profile_dir / "dtc_mesh_map.json").write_text(json.dumps(dtc_map))
+        (profile_dir / "part_motion_catalog.json").write_text(
+            json.dumps({"motions": {}})
+        )
+        return PartValidation(assets_root=tmp_path)
+
+    def _agent(self, validator: Any | None) -> TroubleshootAgent:
+        tools: dict[str, Any] = {}
+        if validator is not None:
+            tools["part_validation"] = validator
+        return TroubleshootAgent(tools=tools)
+
+    def _step(self, part_uids: list[str], action: str = "highlight") -> dict[str, Any]:
+        return {
+            "index": 1,
+            "instruction": "Test step",
+            "part_uids": part_uids,
+            "3d_action": action,
+            "motion": [],
+        }
+
+    def test_unknown_uid_is_stripped(self, validator: Any) -> None:
+        """Mixed valid/invalid list: only valid UID reaches the bridge commands."""
+        agent = self._agent(validator)
+        state = empty_state("sess-gate")
+        state["vehicle_profile_id"] = "test_vehicle"
+
+        agent.queue_step_commands(
+            state,
+            self._step(["PWR.ENG.IGN.SPARKPLUG.CYL1", "FAKE.DOES.NOT.EXIST"]),
+        )
+
+        cmds = state["pending_commands"]
+        assert len(cmds) == 2  # highlight_parts + focus_part
+        highlight = next(c for c in cmds if c["method"] == "highlight_parts")
+        focus = next(c for c in cmds if c["method"] == "focus_part")
+        assert highlight["params"]["part_uids"] == ["PWR.ENG.IGN.SPARKPLUG.CYL1"]
+        assert "FAKE.DOES.NOT.EXIST" not in highlight["params"]["part_uids"]
+        assert focus["params"]["part_uid"] == "PWR.ENG.IGN.SPARKPLUG.CYL1"
+
+    def test_all_invalid_uids_emits_nothing(self, validator: Any) -> None:
+        """When every UID is unknown, no commands are queued at all."""
+        agent = self._agent(validator)
+        state = empty_state("sess-gate")
+        state["vehicle_profile_id"] = "test_vehicle"
+
+        agent.queue_step_commands(state, self._step(["FAKE.A", "FAKE.B"]))
+
+        assert state["pending_commands"] == []
+
+    def test_no_validator_passes_all_uids_through(self) -> None:
+        """Without a part_validation tool, UIDs are not filtered (graceful degradation)."""
+        agent = self._agent(validator=None)
+        state = empty_state("sess-gate")
+        state["vehicle_profile_id"] = "test_vehicle"
+
+        agent.queue_step_commands(state, self._step(["ANY.UID.WHATEVER"]))
+
+        cmds = state["pending_commands"]
+        assert len(cmds) == 2
+        highlight = next(c for c in cmds if c["method"] == "highlight_parts")
+        assert "ANY.UID.WHATEVER" in highlight["params"]["part_uids"]
+
+    def test_no_vehicle_profile_id_passes_all_uids_through(self, validator: Any) -> None:
+        """Without vehicle_profile_id in state, skip validation and pass UIDs through."""
+        agent = self._agent(validator)
+        state = empty_state("sess-gate")
+        # deliberately do NOT set vehicle_profile_id
+
+        agent.queue_step_commands(state, self._step(["FAKE.UNVALIDATED.UID"]))
+
+        cmds = state["pending_commands"]
+        assert len(cmds) == 2
+        highlight = next(c for c in cmds if c["method"] == "highlight_parts")
+        assert "FAKE.UNVALIDATED.UID" in highlight["params"]["part_uids"]
