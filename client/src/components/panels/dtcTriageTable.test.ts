@@ -41,6 +41,19 @@ test("sortDtcsForTriage orders critical faults before warnings, medium, and stor
   );
 });
 
+test("sortDtcsForTriage prioritizes engine/powertrain codes within same severity", () => {
+  const rows = [
+    dtc("B2000", "high"),
+    dtc("P0101", "high"),
+    dtc("C1000", "high"),
+  ];
+
+  assert.deepEqual(
+    sortDtcsForTriage(rows).map((row) => row.code),
+    ["P0101", "C1000", "B2000"],
+  );
+});
+
 test("dtcTriageBreakdownLabel groups critical and warning counts for the header", () => {
   assert.equal(
     dtcTriageBreakdownLabel([

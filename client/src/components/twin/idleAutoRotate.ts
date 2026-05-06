@@ -1,4 +1,4 @@
-export const IDLE_AUTO_ROTATE_RADIANS_PER_FRAME = 0.002;
+export const IDLE_AUTO_ROTATE_RADIANS_PER_FRAME = 0.000;
 
 export interface IdleAutoRotateState {
   isWorkflowActive: boolean;

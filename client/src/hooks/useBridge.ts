@@ -24,6 +24,11 @@ const INITIAL_BACKOFF_MS = 500;
 const MAX_BACKOFF_MS = 30_000;
 const REQUEST_TIMEOUT_MS = 30_000;
 
+/** Before first successful socket open, fail boot after this many closed/dead attempts. */
+const BOOT_WS_FAILURE_THRESHOLD = 3;
+/** Mid-session reconnect UX: show fatal modal after this many loss/retry cycles without a stable open. */
+const MID_SESSION_RECONNECT_MAX = 5;
+
 interface JsonRpcRequest {
   jsonrpc: "2.0";
   method: string;
@@ -198,10 +203,18 @@ export function sendBridge(
     const id = nextId();
     pending.set(id, resolve);
     const req: JsonRpcRequest = { jsonrpc: "2.0", method, params, id };
+    useSessionStore.getState().addLiveLog({
+      scope: "bridge",
+      message: `Request: ${method}`,
+    });
     socket.send(JSON.stringify(req));
     setTimeout(() => {
       if (pending.has(id)) {
         pending.delete(id);
+        useSessionStore.getState().addLiveLog({
+          scope: "bridge",
+          message: `Timeout: ${method}`,
+        });
         reject(new Error(`[bridge] request ${id} (${method}) timed out`));
       }
     }, REQUEST_TIMEOUT_MS);
@@ -223,6 +236,7 @@ export function useBridge(): void {
   const setScanProgress = useSessionStore((s) => s.setScanProgress);
   const setRequestConfirmation = useSessionStore((s) => s.setRequestConfirmation);
   const setEscalationStatus = useSessionStore((s) => s.setEscalationStatus);
+  const setHasScanRun = useSessionStore((s) => s.setHasScanRun);
   const setWorkflow = useSessionStore((s) => s.setWorkflow);
   const setWorkflowDiagnosisId = useSessionStore((s) => s.setWorkflowDiagnosisId);
   const updateDiagnosisStatus = useSessionStore((s) => s.updateDiagnosisStatus);
@@ -235,9 +249,18 @@ export function useBridge(): void {
   const setCriticalAlerts = useTelemetryStore((s) => s.setCriticalAlerts);
   const setRulEstimates = useTelemetryStore((s) => s.setRulEstimates);
   const addAnomaly = useTelemetryStore((s) => s.addAnomaly);
+  const autoStartRef = useRef<{ inFlightDiagnosisId: string | null; startedDiagnosisId: string | null }>({
+    inFlightDiagnosisId: null,
+    startedDiagnosisId: null,
+  });
 
   const backoffRef = useRef(INITIAL_BACKOFF_MS);
   const reconnectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const wsBootRetryToken = useSessionStore((s) => s.wsBootRetryToken);
+  /** True after the first successful `onopen` for this browser tab (survives reconnects). */
+  const hasEverOpenedSessionRef = useRef(false);
+  /** Failed TCP/handshake attempts before the very first successful bridge open. */
+  const bootFailureCountRef = useRef(0);
 
   const applyAiResponse = useCallback(
     (params: Record<string, unknown>) => {
@@ -271,6 +294,45 @@ export function useBridge(): void {
         if (uids.length > 0) {
           highlightParts(uids, primary.safetyCritical ? "critical" : "warning");
         }
+
+        const session = useSessionStore.getState();
+        const topConfidence = Number(primary.confidence ?? 0);
+        const isHighConfidence = topConfidence >= 0.85;
+        const isLowConfidence = topConfidence < 0.65;
+        const canAutoStart =
+          (isHighConfidence || isLowConfidence) &&
+          !session.requestConfirmation && // 0.65–0.85 must go through the human gate
+          !session.isWorkflowActive &&
+          primary.status !== "resolved" &&
+          primary.status !== "in_repair";
+
+        if (
+          canAutoStart &&
+          primary.id &&
+          autoStartRef.current.inFlightDiagnosisId !== primary.id &&
+          autoStartRef.current.startedDiagnosisId !== primary.id
+        ) {
+          autoStartRef.current.inFlightDiagnosisId = primary.id;
+          sendBridge("start_repair_workflow", {
+            diagnosis_id: primary.id,
+            session_id: session.sessionId,
+            root_cause_part_uid: primary.rootCausePartUid,
+          })
+            .then((resp) => {
+              const result = resp.result;
+              if (result?.method === "start_repair_workflow" && result.started === true) {
+                autoStartRef.current.startedDiagnosisId = primary.id;
+              }
+            })
+            .catch((err) => {
+              console.warn("[bridge] auto-start repair workflow failed:", err);
+            })
+            .finally(() => {
+              if (autoStartRef.current.inFlightDiagnosisId === primary.id) {
+                autoStartRef.current.inFlightDiagnosisId = null;
+              }
+            });
+        }
       }
     },
     [addMessage, setDiagnoses, highlightParts],
@@ -295,6 +357,17 @@ export function useBridge(): void {
       }
 
       if (method === "focus_part") {
+        const forceCamera = p.force_camera === true;
+        const multiHypothesis =
+          useSessionStore.getState().diagnoses.length > 1 && !forceCamera;
+        if (multiHypothesis) {
+          useSessionStore.getState().addLiveLog({
+            scope: "ai",
+            message:
+              "Camera motion withheld — multiple diagnoses active. Select a highlighted part, then use Focus / Explode.",
+          });
+          return;
+        }
         const partUid = typeof p.part_uid === "string" ? p.part_uid : "";
         if (!partUid) return;
         const zoomLevel = typeof p.zoom_level === "number" ? p.zoom_level : 1.0;
@@ -307,6 +380,15 @@ export function useBridge(): void {
       }
 
       if (method === "explode_to_part") {
+        const forceCamera = p.force_camera === true;
+        if (useSessionStore.getState().diagnoses.length > 1 && !forceCamera) {
+          useSessionStore.getState().addLiveLog({
+            scope: "ai",
+            message:
+              "Exploded view withheld — multiple diagnoses active. Focus a part first, then explode.",
+          });
+          return;
+        }
         const target = typeof p.target_part_uid === "string" ? p.target_part_uid : "";
         if (!target) return;
         const upTo = typeof p.up_to_step === "number" ? p.up_to_step : 0;
@@ -353,6 +435,10 @@ export function useBridge(): void {
       if (typeof data.id === "number" && pending.has(data.id)) {
         const result = (data.result ?? {}) as Record<string, unknown>;
         const resultMethod = typeof result.method === "string" ? result.method : null;
+        useSessionStore.getState().addLiveLog({
+          scope: "bridge",
+          message: `Response: ${resultMethod ?? "rpc_result"}`,
+        });
 
         // AI responses and 3D commands are delivered as server-push notifications
         // via the event bus (ai_response, highlight_parts, focus_part, etc.).
@@ -389,22 +475,24 @@ export function useBridge(): void {
           break;
         }
         case "focus_part": {
-          queueCommand({
+          queueSceneCommand({
             method: "focus_part",
             params: {
               part_uid: (params.part_uid as string) ?? "",
               zoom_level: (params.zoom_level as number) ?? 1.0,
               animate: (params.animate as boolean) ?? true,
+              force_camera: params.force_camera === true,
             },
           });
           break;
         }
         case "explode_to_part": {
-          queueCommand({
+          queueSceneCommand({
             method: "explode_to_part",
             params: {
               target_part_uid: (params.target_part_uid as string) ?? "",
               up_to_step: (params.up_to_step as number) ?? 0,
+              force_camera: params.force_camera === true,
             },
           });
           break;
@@ -429,16 +517,26 @@ export function useBridge(): void {
           break;
         }
         case "ai_response": {
+          useSessionStore.getState().addLiveLog({
+            scope: "ai",
+            message: "AI analysis updated",
+          });
           applyAiResponse(params);
           break;
         }
         case "dtc_detected": {
           const dtc = normalizeDtc(params);
           if (dtc) addDtc(dtc);
+          setHasScanRun(true);
           break;
         }
         case "scan_complete": {
+          useSessionStore.getState().addLiveLog({
+            scope: "scan",
+            message: "Scan complete event received",
+          });
           setScanProgress(null);
+          setHasScanRun(true);
           const vehicle = normalizeVehicleIdentity(params.vehicle);
           if (vehicle) setVehicleIdentity(vehicle);
           setDtcs(normalizeDtcList(params.dtcs));
@@ -454,6 +552,10 @@ export function useBridge(): void {
           break;
         }
         case "escalate_to_technician": {
+          useSessionStore.getState().addLiveLog({
+            scope: "safety",
+            message: "Low-confidence escalation triggered",
+          });
           const reason = String(params.reason ?? "Technician review required");
           setEscalationStatus(reason);
           addMessage({
@@ -495,6 +597,10 @@ export function useBridge(): void {
         }
         case "scan_progress": {
           const status = String(params.status ?? "");
+          useSessionStore.getState().addLiveLog({
+            scope: "scan",
+            message: `Scan step: ${status || "unknown"}`,
+          });
           if (status === "Connecting...") {
             beginScan();
           }
@@ -511,6 +617,10 @@ export function useBridge(): void {
           break;
         }
         case "start_workflow": {
+          useSessionStore.getState().addLiveLog({
+            scope: "workflow",
+            message: "Repair workflow started",
+          });
           const steps = Array.isArray(params.steps)
             ? (params.steps as RepairStep[])
             : [];
@@ -532,6 +642,10 @@ export function useBridge(): void {
           break;
         }
         case "request_confirmation": {
+          useSessionStore.getState().addLiveLog({
+            scope: "safety",
+            message: "Confidence gate confirmation requested",
+          });
           setRequestConfirmation({
             requestId: String(params.request_id ?? ""),
             question: String(params.question ?? ""),
@@ -564,6 +678,7 @@ export function useBridge(): void {
       addMessage, setDiagnoses, addDtc, setDtcs,
       beginScan,
       setScanProgress, setRequestConfirmation, setEscalationStatus,
+      setHasScanRun,
       setWorkflow, setWorkflowDiagnosisId, updateDiagnosisStatus, setVehicleIdentity,
       setPid, setPidValues, setAnomalyFlags, setCriticalAlerts, setRulEstimates, addAnomaly,
       applyAiResponse,
@@ -573,15 +688,70 @@ export function useBridge(): void {
 
   useEffect(() => {
     let cancelled = false;
+    bootFailureCountRef.current = 0;
+
+    const scheduleReconnect = () => {
+      if (cancelled) return;
+      const st = useSessionStore.getState();
+      if (!hasEverOpenedSessionRef.current && st.bootWebSocketFailed) return;
+      if (hasEverOpenedSessionRef.current && st.bridgeReconnectFatal) return;
+      const base = backoffRef.current;
+      const jitter = Math.random() * 250;
+      const delay = Math.min(base + jitter, MAX_BACKOFF_MS);
+      console.info(`[bridge] reconnecting in ${Math.round(delay)}ms`);
+      reconnectTimer.current = setTimeout(connect, delay);
+      backoffRef.current = Math.min(base * 2, MAX_BACKOFF_MS);
+    };
+
+    const registerDisconnectForUx = (openedForCurrentSocket: boolean) => {
+      const st = useSessionStore.getState();
+
+      if (!hasEverOpenedSessionRef.current) {
+        if (!openedForCurrentSocket) {
+          bootFailureCountRef.current += 1;
+          st.addLiveLog({
+            scope: "bridge",
+            message: `WebSocket connect attempt failed (${bootFailureCountRef.current}/${BOOT_WS_FAILURE_THRESHOLD})`,
+          });
+          if (bootFailureCountRef.current >= BOOT_WS_FAILURE_THRESHOLD) {
+            st.setBootWebSocketFailed(true);
+            st.addLiveLog({
+              scope: "bridge",
+              message: "Boot failure: WebSocket unavailable after maximum retries",
+            });
+          }
+        }
+        return;
+      }
+
+      const next = Math.min(st.bridgeReconnectAttempt + 1, MID_SESSION_RECONNECT_MAX);
+      st.setBridgeReconnectAttempt(next);
+      st.addLiveLog({
+        scope: "bridge",
+        message:
+          next >= MID_SESSION_RECONNECT_MAX
+            ? `Connection lost — reconnect attempts exhausted (${MID_SESSION_RECONNECT_MAX}/${MID_SESSION_RECONNECT_MAX})`
+            : `Connection lost — reconnect attempt ${next} of ${MID_SESSION_RECONNECT_MAX}`,
+      });
+      if (next >= MID_SESSION_RECONNECT_MAX) {
+        st.setBridgeReconnectFatal(true);
+      }
+    };
 
     const connect = () => {
       if (cancelled) return;
       setStatus("connecting");
+      useSessionStore.getState().addLiveLog({
+        scope: "bridge",
+        message: "Connecting to backend bridge",
+      });
       let ws: WebSocket;
+      let openedForCurrentSocket = false;
       try {
         ws = new WebSocket(WS_URL);
       } catch (e) {
         console.error("[bridge] WebSocket constructor threw", e);
+        registerDisconnectForUx(false);
         scheduleReconnect();
         return;
       }
@@ -592,8 +762,19 @@ export function useBridge(): void {
           ws.close();
           return;
         }
+        openedForCurrentSocket = true;
         backoffRef.current = INITIAL_BACKOFF_MS;
         setStatus("connected");
+        hasEverOpenedSessionRef.current = true;
+        bootFailureCountRef.current = 0;
+        const st = useSessionStore.getState();
+        st.setBootWebSocketFailed(false);
+        st.resetBridgeReconnectUi();
+        st.setBridgeHasEverConnected(true);
+        st.addLiveLog({
+          scope: "bridge",
+          message: "Bridge connected",
+        });
         console.info("[bridge] connected", WS_URL);
       };
 
@@ -601,23 +782,22 @@ export function useBridge(): void {
 
       ws.onerror = () => {
         setStatus("error");
+        useSessionStore.getState().addLiveLog({
+          scope: "bridge",
+          message: "Bridge error",
+        });
       };
 
       ws.onclose = () => {
         if (socket === ws) socket = null;
         setStatus("disconnected");
+        registerDisconnectForUx(openedForCurrentSocket);
+        useSessionStore.getState().addLiveLog({
+          scope: "bridge",
+          message: "Bridge disconnected; scheduling reconnect",
+        });
         scheduleReconnect();
       };
-    };
-
-    const scheduleReconnect = () => {
-      if (cancelled) return;
-      const base = backoffRef.current;
-      const jitter = Math.random() * 250;
-      const delay = Math.min(base + jitter, MAX_BACKOFF_MS);
-      console.info(`[bridge] reconnecting in ${Math.round(delay)}ms`);
-      reconnectTimer.current = setTimeout(connect, delay);
-      backoffRef.current = Math.min(base * 2, MAX_BACKOFF_MS);
     };
 
     connect();
@@ -630,5 +810,5 @@ export function useBridge(): void {
         socket = null;
       }
     };
-  }, [setStatus, handleIncoming]);
+  }, [setStatus, handleIncoming, wsBootRetryToken]);
 }

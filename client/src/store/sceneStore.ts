@@ -141,7 +141,7 @@ export const useSceneStore = create<SceneState>((set, get) => ({
   rulOverlays: new Map(),
   selectedPartUid: null,
   hoveredPartUid: null,
-  xrayMode: false,
+  xrayMode: true,
   focusTarget: null,
   cameraResetNonce: 0,
   explodedStep: null,
@@ -155,7 +155,7 @@ export const useSceneStore = create<SceneState>((set, get) => ({
 
   setXrayMode: (enabled) => set({ xrayMode: enabled }),
 
-  toggleXrayMode: () => set((s) => ({ xrayMode: !s.xrayMode })),
+  toggleXrayMode: () => set({ xrayMode: true }),
 
   queueCommand: (cmd) => set((s) => ({ commandQueue: [...s.commandQueue, cmd] })),
 
@@ -234,7 +234,7 @@ export const useSceneStore = create<SceneState>((set, get) => ({
       rulOverlays: new Map(),
       selectedPartUid: null,
       hoveredPartUid: null,
-      xrayMode: false,
+      xrayMode: true,
       focusTarget: null,
       cameraResetNonce: 0,
       explodedStep: null,

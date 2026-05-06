@@ -44,7 +44,7 @@ export function Gauge({ def, value, isAnomalous }: GaugeProps) {
 
   return (
     <div
-      className={`relative flex h-28 w-32 flex-none flex-col justify-between rounded-lg border px-3 py-2.5 ${
+      className={`relative flex h-32 w-36 flex-none flex-col justify-between rounded-sm border px-3.5 py-3 ${
         isAlert && status === "critical"
           ? "animate-pulse shadow-[0_0_12px_2px_rgba(255,46,46,0.25)]"
           : ""
@@ -55,16 +55,16 @@ export function Gauge({ def, value, isAnomalous }: GaugeProps) {
       }}
     >
       {/* PID name */}
-      <p className="truncate text-[10px] font-semibold uppercase text-brand-muted">
+      <p className="truncate text-[11px] font-semibold uppercase tracking-wide text-brand-muted">
         {def.name}
       </p>
 
       {/* Value + unit */}
       <div className="flex min-w-0 items-baseline gap-1.5">
-        <span className={`font-mono text-3xl font-bold tabular-nums leading-none ${valueColor}`}>
+        <span className={`font-mono text-[2rem] font-bold tabular-nums leading-none ${valueColor}`}>
           {displayValue}
         </span>
-        <span className="truncate text-xs font-medium text-brand-muted/75">{def.unit}</span>
+        <span className="truncate text-[13px] font-medium text-brand-muted/90">{def.unit}</span>
       </div>
 
       {/* Anomaly badge */}
@@ -78,7 +78,7 @@ export function Gauge({ def, value, isAnomalous }: GaugeProps) {
       )}
 
       {/* Range status bar */}
-      <div className="h-1.5 w-full overflow-hidden rounded-full" style={{ backgroundColor: surfaceTokens.overlay }}>
+      <div className="h-2 w-full overflow-hidden rounded-full" style={{ backgroundColor: surfaceTokens.overlay }}>
         <div
           className="h-full rounded-full transition-all duration-300"
           style={{ width: `${barPercent}%`, backgroundColor: barColor }}

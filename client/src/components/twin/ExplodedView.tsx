@@ -42,6 +42,12 @@ interface ExplosionTargetPlan {
   animationOrder: string[];
 }
 
+async function safeJson<T>(resp: Response): Promise<T | null> {
+  const raw = await resp.text();
+  if (!raw.trim()) return null;
+  return JSON.parse(raw) as T;
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
@@ -72,9 +78,9 @@ export function ExplodedView({ onStepComplete }: ExplodedViewProps) {
     fetch(url)
       .then((r) => {
         if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
-        return r.json();
+        return safeJson<DisassemblyDoc>(r);
       })
-      .then((json: DisassemblyDoc) => {
+      .then((json) => {
         if (!cancelled) setDoc(json);
       })
       .catch((err) => {

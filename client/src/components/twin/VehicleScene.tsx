@@ -93,6 +93,8 @@ function findPartUid(start: THREE.Object3D | null): string | null {
 export function VehicleScene() {
   const isDev = process.env.NODE_ENV === "development";
   const vehicleId = useSceneStore((s) => s.vehicleId);
+  const vin = useSessionStore((s) => s.vin);
+  const isGhostMode = !vin || vin === "MANUAL";
   const glbUrl = vehicleId ? `/assets/vehicles/${vehicleId}/vehicle.glb` : null;
 
   const selectPart = useSceneStore((s) => s.selectPart);
@@ -169,10 +171,20 @@ export function VehicleScene() {
 
   return (
     <Canvas
-      shadows="percentage"
+      className="h-full w-full"
+      style={{ backgroundColor: surfaceTokens.base }}
+      shadows
       dpr={[1, 2]}
       camera={{ position: [...INITIAL_CAMERA_POS], fov: 50 }}
-      gl={{ antialias: true, preserveDrawingBuffer: false }}
+      gl={{
+        antialias: true,
+        preserveDrawingBuffer: false,
+        alpha: false,
+        shadowMapType: THREE.PCFSoftShadowMap,
+      }}
+      onCreated={({ gl }) => {
+        gl.setClearColor(surfaceTokens.base, 1);
+      }}
     >
       <CommandConsumer />
       <PartHighlighter />
@@ -181,11 +193,11 @@ export function VehicleScene() {
 
       <color attach="background" args={[surfaceTokens.base]} />
 
-      <hemisphereLight args={["#d7e7ff", surfaceTokens.base, 0.55]} />
-      <ambientLight intensity={0.5} />
+      <hemisphereLight args={["#d7e7ff", surfaceTokens.base, isGhostMode ? 0.28 : 0.55]} />
+      <ambientLight intensity={isGhostMode ? 0.22 : 0.5} />
       <directionalLight
         position={[5, 7, 6]}
-        intensity={4.25}
+        intensity={isGhostMode ? 1.8 : 4.25}
         castShadow
         shadow-bias={-0.00008}
         shadow-camera-left={-5}
@@ -199,7 +211,7 @@ export function VehicleScene() {
         shadow-normalBias={0.03}
         shadow-radius={5}
       />
-      <directionalLight position={[-4, 3, -5]} intensity={0.35} color="#7dd3fc" />
+      <directionalLight position={[-4, 3, -5]} intensity={isGhostMode ? 0.2 : 0.35} color="#7dd3fc" />
       <rectAreaLight
         color="#ffffff"
         height={3.5}

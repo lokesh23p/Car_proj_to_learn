@@ -1,17 +1,17 @@
 export const surfaceTokens = {
-  base: "#0B0D10",
-  raised: "#12161B",
-  elevated: "#1A2027",
-  overlay: "#222A33",
-  floating: "#2B3540",
+  base: "#000000",
+  raised: "#020A0D",
+  elevated: "#0F4550",
+  overlay: "#041218",
+  floating: "#2A6A75",
 } as const;
 
 // Status colors are reserved for semantic state only, not decoration.
 export const statusTokens = {
-  ok: "#22C55E",
-  warning: "#F59E0B",
-  critical: "#EF4444",
-  info: "#06B6D4",
+  ok: "#00E5FF",
+  warning: "#00B4CC",
+  critical: "#80F2FF",
+  info: "#00B4CC",
 } as const;
 
 export const colorTokens = {

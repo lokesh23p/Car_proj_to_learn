@@ -8,7 +8,7 @@ import {
   useState,
   type KeyboardEvent,
 } from "react";
-import { useSessionStore } from "@/store/sessionStore";
+import { useSessionStore, type UxPhase } from "@/store/sessionStore";
 import { useSceneStore } from "@/store/sceneStore";
 import { sendBridge } from "@/hooks/useBridge";
 import { ChatMessage } from "./ChatMessage";
@@ -31,7 +31,7 @@ const SCAN_STEPS = [
 function StatusDot({ status }: { status: string }) {
   const cls =
     status === "connected"
-      ? "bg-brand-lime shadow-[0_0_6px_2px_rgba(57,255,20,0.4)]"
+      ? "bg-brand-lime shadow-[0_0_6px_1px_rgba(0,229,255,0.35)]"
       : status === "connecting"
         ? "bg-brand-warning animate-pulse"
         : status === "error"
@@ -119,13 +119,13 @@ function AssistantInputStrip({
       <button
         type="button"
         onClick={onExpand}
-        className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-brand-muted transition-colors hover:bg-brand-surface hover:text-brand-text"
+        className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-sm text-brand-muted transition-colors hover:bg-brand-surface hover:text-brand-text"
         aria-label="Open assistant history"
         title="Open assistant history"
       >
         <ChatBubbleIcon />
         {showNotification && (
-          <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-brand-accent shadow-[0_0_8px_rgba(57,255,20,0.8)]" />
+            <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-brand-accent shadow-[0_0_8px_rgba(0,229,255,0.55)]" />
         )}
       </button>
 
@@ -137,7 +137,7 @@ function AssistantInputStrip({
         onKeyDown={handleKey}
         disabled={!isConnected}
         placeholder={placeholder}
-        className="min-w-0 flex-1 rounded-lg border border-brand-border bg-brand-surface/70 px-3 py-2 text-sm text-brand-text placeholder-brand-muted outline-none transition-colors focus:border-brand-accent/60 focus:ring-1 focus:ring-brand-accent/20 disabled:cursor-not-allowed disabled:opacity-50"
+        className="min-w-0 flex-1 rounded-sm border border-brand-border bg-brand-surface/70 px-3 py-2 text-sm text-brand-text placeholder-brand-muted outline-none transition-colors focus:border-brand-accent/60 focus:ring-1 focus:ring-brand-accent/20 disabled:cursor-not-allowed disabled:opacity-50"
       />
 
       <button
@@ -146,7 +146,7 @@ function AssistantInputStrip({
         disabled={!isConnected || !input.trim()}
         aria-label="Send message"
         title="Send message"
-        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-accent text-black transition-colors hover:bg-brand-accent/90 disabled:cursor-not-allowed disabled:opacity-40"
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm bg-brand-accent text-black transition-colors hover:bg-brand-accent/90 disabled:cursor-not-allowed disabled:opacity-40"
       >
         <SendIcon className="h-4 w-4 translate-x-0.5" />
       </button>
@@ -154,7 +154,7 @@ function AssistantInputStrip({
       <button
         type="button"
         onClick={onExpand}
-        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-brand-muted transition-colors hover:bg-brand-surface hover:text-brand-text"
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm text-brand-muted transition-colors hover:bg-brand-surface hover:text-brand-text"
         aria-label="Expand assistant"
         title="Expand assistant"
       >
@@ -168,11 +168,16 @@ export function ChatPanel() {
   const messages = useSessionStore((s) => s.messages);
   const diagnoses = useSessionStore((s) => s.diagnoses);
   const setDiagnoses = useSessionStore((s) => s.setDiagnoses);
+  const resetAnalysisUx = useSessionStore((s) => s.resetAnalysisUx);
+  const uxPhase = useSessionStore((s) => s.uxPhase);
+  const aiAnalysisSessionActive = useSessionStore((s) => s.aiAnalysisSessionActive);
   const connectionStatus = useSessionStore((s) => s.connectionStatus);
   const scanProgress = useSessionStore((s) => s.scanProgress);
   const setScanProgress = useSessionStore((s) => s.setScanProgress);
   const addMessage = useSessionStore((s) => s.addMessage);
   const sessionId = useSessionStore((s) => s.sessionId);
+
+  const reasoningRightRail = uxPhase === "ai_analysis" && aiAnalysisSessionActive;
 
   const selectedPartUid = useSceneStore((s) => s.selectedPartUid);
   const partRegistry = useSceneStore((s) => s.partRegistry);
@@ -184,6 +189,7 @@ export function ChatPanel() {
   const [seenAssistantId, setSeenAssistantId] = useState(() => lastAssistantMessageId(messages));
   const listRef = useRef<HTMLDivElement>(null);
   const previousSelectedPartUid = useRef<string | null>(null);
+  const prevUxPhaseRef = useRef<UxPhase | null>(null);
 
   const isConnected = connectionStatus === "connected";
   const selectedPart = selectedPartUid ? partRegistry.get(selectedPartUid) : null;
@@ -229,6 +235,12 @@ export function ChatPanel() {
     const latestId = lastAssistantMessageId(messages);
     if (latestId) setSeenAssistantId(latestId);
   }, [drawerOpen, messages]);
+
+  useEffect(() => {
+    const prev = prevUxPhaseRef.current;
+    if (prev !== "ai_analysis" && uxPhase === "ai_analysis") openDrawer();
+    prevUxPhaseRef.current = uxPhase;
+  }, [openDrawer, uxPhase]);
 
   useEffect(() => {
     if (!scanning) return;
@@ -284,7 +296,7 @@ export function ChatPanel() {
 
   return (
     <div
-      className="relative flex h-full min-h-0 flex-col overflow-hidden border-l"
+      className="enterprise-card relative flex h-full min-h-0 flex-col overflow-hidden border-l"
       style={{
         backgroundColor: surfaceTokens.raised,
         borderColor: surfaceTokens.elevated,
@@ -293,7 +305,7 @@ export function ChatPanel() {
       <div className="flex h-14 shrink-0 items-center justify-between border-b border-brand-border px-4">
         <div className="flex min-w-0 items-center gap-2.5">
           <StatusDot status={connectionStatus} />
-          <span className="text-sm font-semibold text-brand-text">Diagnoses</span>
+          <span className="panel-heading text-sm">Diagnoses</span>
           <span className="rounded-full bg-brand-accent/20 px-1.5 py-0.5 text-[10px] font-bold text-brand-accent">
             {diagnoses.length}
           </span>
@@ -302,8 +314,11 @@ export function ChatPanel() {
           {diagnoses.length > 0 && (
             <button
               type="button"
-              onClick={() => setDiagnoses([])}
-              className="rounded-lg border border-brand-border px-2 py-1 text-xs text-brand-muted transition-colors hover:border-brand-border/60 hover:bg-brand-surface hover:text-brand-text"
+              onClick={() => {
+                setDiagnoses([]);
+                resetAnalysisUx();
+              }}
+              className="btn-enterprise px-2 py-1 text-xs"
             >
               Clear
             </button>
@@ -312,7 +327,7 @@ export function ChatPanel() {
             type="button"
             onClick={handleScan}
             disabled={!isConnected || scanning}
-            className="flex items-center gap-1.5 rounded-lg border border-brand-border bg-brand-surface px-3 py-1.5 text-xs font-medium text-brand-text transition-colors hover:border-brand-accent/50 hover:bg-[#001a1a] hover:text-brand-accent disabled:cursor-not-allowed disabled:opacity-40"
+            className="btn-enterprise flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-brand-text"
           >
             {scanning ? (
               <>
@@ -326,7 +341,11 @@ export function ChatPanel() {
         </div>
       </div>
 
-      <div className={`min-h-0 flex-1 overflow-hidden transition-[filter] duration-300 ${drawerOpen ? "blur-[1.5px]" : ""}`}>
+      <div
+        className={`min-h-0 flex-1 overflow-hidden transition-[filter] duration-300 ${
+          drawerOpen && !reasoningRightRail ? "blur-[1.5px]" : ""
+        }`}
+      >
         <DiagnosisPanel
           showHeader={false}
           onDiagnosisContext={drawerOpen ? (diagnosis) => injectContext(diagnosis.summary) : undefined}
@@ -348,14 +367,27 @@ export function ChatPanel() {
       )}
 
       <div
-        className={`absolute bottom-0 left-0 right-0 z-30 flex min-h-[300px] flex-col border-t shadow-2xl transition-transform duration-300 ease-out ${
-          drawerOpen ? "visible translate-y-0" : "invisible translate-y-full pointer-events-none"
-        }`}
+        className={
+          reasoningRightRail
+            ? `fixed top-12 bottom-11 right-0 z-[44] enterprise-card flex min-h-0 w-[min(440px,42vw)] flex-col border-l shadow-2xl backdrop-blur-xl transition-transform duration-300 ease-out ${
+                drawerOpen ? "translate-x-0" : "translate-x-full pointer-events-none"
+              }`
+            : `absolute bottom-0 left-0 right-0 z-30 enterprise-card flex min-h-[300px] flex-col border-t shadow-2xl transition-transform duration-300 ease-out ${
+                drawerOpen ? "visible translate-y-0" : "invisible translate-y-full pointer-events-none"
+              }`
+        }
         style={{
-          height: "60%",
-          backgroundColor: `${surfaceTokens.overlay}E6`,
           borderColor: surfaceTokens.elevated,
-          backdropFilter: "blur(18px)",
+          ...(reasoningRightRail
+            ? {
+                height: "calc(100vh - 3rem - 2.75rem)",
+                backgroundColor: `${surfaceTokens.overlay}F2`,
+              }
+            : {
+                height: "60%",
+                backgroundColor: `${surfaceTokens.overlay}E6`,
+                backdropFilter: "blur(18px)",
+              }),
         }}
         aria-hidden={!drawerOpen}
       >
@@ -363,13 +395,13 @@ export function ChatPanel() {
           <div className="flex min-w-0 items-center gap-2">
             <ChatBubbleIcon className="h-4 w-4 text-brand-accent" />
             <span className="truncate text-xs font-semibold uppercase tracking-wide text-brand-muted">
-              AutoDiag Assistant
+              {reasoningRightRail ? "Agent reasoning" : "AutoDiag Assistant"}
             </span>
           </div>
           <button
             type="button"
             onClick={closeDrawer}
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-brand-muted transition-colors hover:bg-brand-surface hover:text-brand-text"
+            className="flex h-8 w-8 items-center justify-center rounded-sm text-brand-muted transition-colors hover:bg-brand-surface hover:text-brand-text"
             aria-label="Collapse assistant"
             title="Collapse assistant"
           >
@@ -392,7 +424,7 @@ export function ChatPanel() {
         </div>
 
         {selectedPart && (
-          <div className="mx-3 mb-2 flex items-center gap-1.5 rounded-lg border border-brand-accent/30 bg-[#001a1a] px-2.5 py-1.5">
+          <div className="mx-3 mb-2 flex items-center gap-1.5 rounded-sm border border-brand-accent/30 bg-[#001a1a] px-2.5 py-1.5">
             <span className="text-[11px] text-brand-accent">
               Context: <span className="font-semibold">{selectedPart.displayName}</span>
             </span>

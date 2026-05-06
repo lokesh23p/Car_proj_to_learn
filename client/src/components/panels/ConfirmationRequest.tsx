@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import { useSessionStore, type ConfirmationAlternative } from "@/store/sessionStore";
 import { sendBridge } from "@/hooks/useBridge";
 import { surfaceTokens } from "@/styles/tokens";
@@ -106,6 +107,19 @@ export function ConfirmationGate() {
   const setReq = useSessionStore((s) => s.setRequestConfirmation);
   const sessionId = useSessionStore((s) => s.sessionId);
   const addMessage = useSessionStore((s) => s.addMessage);
+  const enterDiagnosisReview = useSessionStore((s) => s.enterDiagnosisReview);
+
+  useEffect(() => {
+    if (!req) return;
+    const blockEscape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+    window.addEventListener("keydown", blockEscape, true);
+    return () => window.removeEventListener("keydown", blockEscape, true);
+  }, [req]);
 
   if (!req) return null;
 
@@ -128,6 +142,7 @@ export function ConfirmationGate() {
     });
 
     setReq(null);
+    enterDiagnosisReview();
   };
 
   // First alternative is treated as the primary diagnosis

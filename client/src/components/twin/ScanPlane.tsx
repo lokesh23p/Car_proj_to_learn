@@ -1,12 +1,12 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { useSessionStore } from "@/store/sessionStore";
 
-const SCAN_TOP    =  1.5;
+const SCAN_TOP = 1.5;
 const SCAN_BOTTOM = -1.5;
-const SCAN_SPEED  =  1.5;  // units/sec → ~2 s sweep
+const SCAN_SPEED = 1.5; // units/sec → ~2 s sweep
 
 const VERT = /* glsl */ `
   varying vec2 vUv;
@@ -17,7 +17,6 @@ const VERT = /* glsl */ `
 `;
 
 // Gaussian beam: bright tight core + wide soft glow, both fade to 0 at edges.
-// AdditiveBlending makes it brighten whatever is behind it — no hard rectangle.
 const FRAG = /* glsl */ `
   uniform vec3 uColor;
   varying vec2 vUv;
@@ -32,10 +31,8 @@ const FRAG = /* glsl */ `
 `;
 
 export function ScanPlane() {
-  const groupRef     = useRef<THREE.Group>(null);
+  const groupRef = useRef<THREE.Group>(null);
   const scanProgress = useSessionStore((s) => s.scanProgress);
-  const prevProgress = useRef<string | null>(null);
-  const [active, setActive] = useState(false);
 
   const mat = useMemo(
     () =>
@@ -54,26 +51,24 @@ export function ScanPlane() {
   useEffect(() => () => mat.dispose(), [mat]);
 
   useEffect(() => {
-    if (scanProgress !== null && prevProgress.current === null) {
-      if (groupRef.current) groupRef.current.position.y = SCAN_TOP;
-      setActive(true);
+    if (scanProgress !== null && groupRef.current) {
+      groupRef.current.position.y = SCAN_TOP;
     }
-    prevProgress.current = scanProgress;
   }, [scanProgress]);
 
   useFrame((_, delta) => {
-    if (!active || !groupRef.current) return;
+    const scanning = useSessionStore.getState().scanProgress !== null;
+    if (!scanning || !groupRef.current) return;
     groupRef.current.position.y -= delta * SCAN_SPEED;
     if (groupRef.current.position.y < SCAN_BOTTOM) {
-      setActive(false);
+      groupRef.current.position.y = SCAN_TOP;
     }
   });
 
-  if (!active) return null;
+  if (scanProgress === null) return null;
 
   return (
     <group ref={groupRef} position={[0, SCAN_TOP, 0]}>
-      {/* Wide plane — shader fades alpha to 0 at top/bottom edges */}
       <mesh material={mat}>
         <planeGeometry args={[4.5, 1.2]} />
       </mesh>

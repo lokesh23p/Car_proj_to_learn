@@ -119,9 +119,9 @@ function InRepairOverlay() {
 }
 
 const DTC_EVIDENCE_CLASSES: Record<DtcSeverity, string> = {
-  critical: "border-brand-critical/50 bg-[#1a0000] text-brand-critical",
-  high: "border-brand-warning/50 bg-[#1a0800] text-brand-warning",
-  medium: "border-brand-gold/50 bg-[#1a1400] text-brand-gold",
+  critical: "border-brand-critical/50 bg-[#041218] text-brand-critical",
+  high: "border-brand-warning/50 bg-[#031014] text-brand-warning",
+  medium: "border-brand-gold/50 bg-[#020E12] text-brand-gold",
   low: "border-brand-accent/40 bg-[#001a1a] text-brand-accent",
 };
 
@@ -157,7 +157,7 @@ function EvidenceChip({ evidence }: { evidence: DiagnosisEvidenceView }) {
 
 function ResolvedOverlay() {
   return (
-    <div className="mt-3.5 flex items-center gap-2 rounded-lg bg-[#021400] px-3 py-2.5">
+    <div className="mt-3.5 flex items-center gap-2 rounded-lg bg-[#041218] px-3 py-2.5">
       <svg className="h-4 w-4 shrink-0 text-brand-lime" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
         <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
       </svg>
@@ -201,7 +201,7 @@ function RejectedAlternatives({
               <button
                 key={i}
                 onClick={() => uid && onStartRepair(uid)}
-                className="flex items-center gap-1.5 rounded-full border border-brand-border bg-brand-surface px-2.5 py-1 text-[11px] text-brand-text transition-colors hover:border-brand-warning/50 hover:bg-[#1a0800] hover:text-brand-warning"
+                className="flex items-center gap-1.5 rounded-full border border-brand-border bg-brand-surface px-2.5 py-1 text-[11px] text-brand-text transition-colors hover:border-brand-warning/50 hover:bg-[#031014] hover:text-brand-warning"
               >
                 {label}
                 {conf && <span className="text-brand-muted">{conf}</span>}
@@ -270,7 +270,7 @@ function DiagnosisCard({
 
   return (
     <div
-      className={`rounded-xl border p-4 transition-opacity ${borderClass}`}
+      className={`enterprise-card rounded-xl border p-4 transition-opacity ${borderClass}`}
       style={{ backgroundColor: surfaceTokens.raised }}
     >
       {/* Title row */}
@@ -303,7 +303,7 @@ function DiagnosisCard({
 
       {/* Safety warning */}
       {diagnosis.safetyCritical && (
-        <div className="mt-2 flex items-center gap-1.5 rounded-lg bg-[#1a0000] px-2.5 py-1.5 text-[11px] text-brand-critical">
+        <div className="mt-2 flex items-center gap-1.5 rounded-lg bg-[#041218] px-2.5 py-1.5 text-[11px] text-brand-critical">
           <svg className="h-3.5 w-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
           </svg>
@@ -359,8 +359,7 @@ function DiagnosisCard({
         <div className="mt-3.5 space-y-2">
           <button
             onClick={() => handleStartRepair()}
-            className="w-full rounded-lg px-3 py-2.5 text-sm font-semibold text-black shadow-sm transition-opacity hover:opacity-90"
-            style={{ backgroundColor: statusTokens.info }}
+            className="btn-primary w-full px-3 py-2.5 text-sm font-semibold"
           >
             Start Repair
           </button>
@@ -407,7 +406,7 @@ export function DiagnosisPanel({
         {showHeader && (
           <div className="flex items-center justify-between border-b border-brand-border px-4 py-3">
             <div className="flex items-center gap-2">
-              <span className="text-sm font-semibold text-brand-text">Diagnoses</span>
+              <span className="ui-title text-sm font-semibold text-brand-text">Diagnoses</span>
               <span className="rounded-full bg-brand-accent/20 px-1.5 py-0.5 text-[10px] font-bold text-brand-accent">
                 {diagnoses.length}
               </span>
@@ -415,7 +414,7 @@ export function DiagnosisPanel({
             {diagnoses.length > 0 && (
               <button
                 onClick={() => setDiagnoses([])}
-                className="rounded-lg border border-brand-border px-2 py-1 text-xs text-brand-muted transition-colors hover:border-brand-border/60 hover:bg-brand-surface hover:text-brand-text"
+                className="btn-enterprise px-2 py-1 text-xs"
               >
                 Clear
               </button>

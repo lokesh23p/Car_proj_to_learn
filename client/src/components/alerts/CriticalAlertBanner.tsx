@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTelemetryStore, type CriticalSensorAlert } from "@/store/telemetryStore";
-import { statusTokens } from "@/styles/tokens";
 import {
   criticalAlertRecommendation,
   criticalAlertText,
@@ -130,13 +129,15 @@ export function CriticalAlertBanner() {
   return (
     <div className="pointer-events-none fixed inset-x-0 top-12 z-30 animate-critical-alert-slide">
       <div
-        className="pointer-events-auto w-full border-y border-white/20 text-white shadow-2xl backdrop-blur-sm"
+        className="pointer-events-auto w-full border-y text-[#CFF9FF] shadow-2xl backdrop-blur-sm"
         style={{
-          backgroundColor: `${statusTokens.critical}f2`,
+          backgroundColor: "#041218F2",
           backgroundImage:
-            "linear-gradient(100deg, rgba(255,255,255,0.04) 0%, rgba(255,255,255,0.18) 42%, rgba(255,255,255,0.04) 70%)",
+            "linear-gradient(100deg, rgba(0,229,255,0.04) 0%, rgba(0,229,255,0.14) 45%, rgba(0,229,255,0.04) 72%)",
           backgroundSize: "220% 100%",
           animation: "critical-alert-shimmer 2.6s linear infinite",
+          borderColor: "rgba(0,229,255,0.4)",
+          boxShadow: "0 0 18px rgba(0,229,255,0.22)",
         }}
         role="alert"
         aria-live="assertive"
@@ -145,19 +146,20 @@ export function CriticalAlertBanner() {
           {visible.map((alert) => (
             <div
               key={alert.id}
-              className="grid min-h-[52px] grid-cols-[auto_minmax(0,1fr)_minmax(220px,0.36fr)_auto] items-center gap-3 border-b border-white/15 px-4 py-2 last:border-b-0"
+              className="grid min-h-[52px] grid-cols-[auto_minmax(0,1fr)_minmax(220px,0.36fr)_auto] items-center gap-3 border-b px-4 py-2 last:border-b-0"
+              style={{ borderColor: "rgba(0,229,255,0.22)" }}
             >
               <WarningTriangleIcon />
-              <p className="min-w-0 truncate text-sm font-semibold tracking-wide">
+              <p className="min-w-0 truncate text-sm font-semibold tracking-wide text-[#E6FDFF]">
                 {criticalAlertText(alert)}
               </p>
-              <p className="min-w-0 truncate text-right text-xs font-medium text-white/80">
+              <p className="min-w-0 truncate text-right text-xs font-medium text-[#8EDCE8]">
                 {criticalAlertRecommendation(alert)}
               </p>
               <button
                 type="button"
                 onClick={() => dismissAlert(alert.id)}
-                className="flex h-8 w-8 items-center justify-center rounded-md text-white/75 transition-colors hover:bg-white/15 hover:text-white"
+                className="flex h-8 w-8 items-center justify-center rounded-sm text-[#8EDCE8] transition-colors hover:bg-[#00E5FF1A] hover:text-[#E6FDFF]"
                 aria-label={`Dismiss ${alert.sensorName} critical alert`}
                 title="Dismiss alert"
               >
@@ -173,7 +175,7 @@ export function CriticalAlertBanner() {
                 <button
                   type="button"
                   onClick={() => setExpanded(true)}
-                  className="text-xs font-semibold text-white/85 underline-offset-2 hover:text-white hover:underline"
+                  className="text-xs font-semibold text-[#BEEFF5] underline-offset-2 hover:text-[#E6FDFF] hover:underline"
                 >
                   and {moreCount} more
                 </button>
@@ -182,7 +184,7 @@ export function CriticalAlertBanner() {
                 <button
                   type="button"
                   onClick={() => setExpanded(false)}
-                  className="text-xs font-semibold text-white/70 underline-offset-2 hover:text-white hover:underline"
+                  className="text-xs font-semibold text-[#8EDCE8] underline-offset-2 hover:text-[#E6FDFF] hover:underline"
                 >
                   Show fewer
                 </button>

@@ -1,13 +1,14 @@
 ﻿"use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSessionStore, type DetectedDTC, type DtcSeverity } from "@/store/sessionStore";
+import { useTelemetryStore } from "@/store/telemetryStore";
 import { useSceneStore, type HighlightSeverity } from "@/store/sceneStore";
 import { statusTokens, surfaceTokens } from "@/styles/tokens";
 import {
   dtcSeverityTone,
   dtcTriageBreakdownLabel,
-  sortDtcsForTriage,
+  groupDtcsBySeverity,
   type DtcSeverityTone,
 } from "./dtcTriageTable";
 
@@ -21,9 +22,9 @@ const SEVERITY_LABEL: Record<DtcSeverity, string> = {
 };
 
 const SEVERITY_CLASSES: Record<DtcSeverity, string> = {
-  critical: "bg-[#1a0000] text-brand-critical border-brand-critical/60",
-  high: "bg-[#1a0800] text-brand-warning border-brand-warning/60",
-  medium: "bg-[#1a1400] text-brand-gold border-brand-gold/60",
+  critical: "bg-[#041218] text-brand-critical border-brand-critical/60",
+  high: "bg-[#031014] text-brand-warning border-brand-warning/60",
+  medium: "bg-[#020E12] text-brand-gold border-brand-gold/60",
   low: "bg-[#001a1a] text-brand-accent border-brand-accent/40",
 };
 
@@ -61,6 +62,12 @@ interface SimulatorCatalogResponse {
   simulator: boolean;
   presets: SimulatorPreset[];
   active_preset_id: string | null;
+}
+
+async function safeJson<T>(resp: Response): Promise<T | null> {
+  const raw = await resp.text();
+  if (!raw.trim()) return null;
+  return JSON.parse(raw) as T;
 }
 
 function normalizePreset(raw: unknown): SimulatorPreset | null {
@@ -135,7 +142,7 @@ function DtcRow({
     <button
       onClick={onSelect}
       className={`group relative grid w-full grid-cols-[3px_minmax(0,1fr)] items-stretch text-left transition-colors ${
-        isActive ? "bg-[#1A2027] hover:bg-[#222A33]" : "hover:bg-white/[0.035]"
+        isActive ? "bg-[#041218] hover:bg-[#082129]" : "hover:bg-white/[0.035]"
       }`}
     >
       <span aria-hidden="true" className="block" style={{ backgroundColor: edgeColorFor(tone) }} />
@@ -164,8 +171,75 @@ function DtcRow({
   );
 }
 
+function SeveritySectionTitle({ severity, count }: { severity: DtcSeverity; count: number }) {
+  return (
+    <div className="flex items-center justify-between border-b border-brand-border/70 bg-brand-black/40 px-2.5 py-1">
+      <span className="ui-label text-[9px] text-brand-muted">{SEVERITY_LABEL[severity]}</span>
+      <span className="text-[10px] text-brand-muted">{count}</span>
+    </div>
+  );
+}
+
 function dtcCodeFromEvidence(evidence: string[] | undefined): string | null {
   return evidence?.[0]?.match(/^([A-Z]\d{4})/)?.[1] ?? null;
+}
+
+function ScanResultsOverview({
+}: {
+}) {
+  const dtcs = useSessionStore((s) => s.dtcs);
+  const anomalyFlags = useTelemetryStore((s) => s.anomalyFlags);
+  const anomalies = useTelemetryStore((s) => s.anomalies);
+  const criticalAlerts = useTelemetryStore((s) => s.criticalAlerts);
+  const rulEstimates = useTelemetryStore((s) => s.rulEstimates);
+
+  const anomalyCount = useMemo(() => {
+    const ids = new Set(anomalyFlags);
+    for (const a of anomalies) ids.add(a.sensor);
+    return ids.size + criticalAlerts.length;
+  }, [anomalyFlags, anomalies, criticalAlerts]);
+
+  const healthLabel = useMemo(() => {
+    if (!rulEstimates.length) return "—";
+    const avg =
+      rulEstimates.reduce((sum, e) => sum + e.healthScore, 0) / rulEstimates.length;
+    if (avg >= 0.85) return "Good";
+    if (avg >= 0.65) return "Monitor";
+    return "Attention";
+  }, [rulEstimates]);
+
+  function MiniCard({
+    title,
+    value,
+    hint,
+  }: {
+    title: string;
+    value: string | number;
+    hint?: string;
+  }) {
+    return (
+      <div className="rounded-sm border border-brand-border/60 bg-brand-black/35 px-2 py-2">
+        <div className="ui-label text-[9px] text-brand-muted">{title}</div>
+        <div className="mt-0.5 text-sm font-semibold text-brand-text">{value}</div>
+        {hint ? <div className="mt-0.5 text-[10px] text-brand-muted">{hint}</div> : null}
+      </div>
+    );
+  }
+
+  return (
+    <div className="mb-3 space-y-2">
+      <div className="grid grid-cols-2 gap-2">
+        <MiniCard title="DTCs found" value={dtcs.length} />
+        <MiniCard title="Sensor anomalies" value={anomalyCount} />
+        <MiniCard title="ECUs scanned" value={12} hint="sim estimate" />
+        <MiniCard
+          title="Component health"
+          value={healthLabel}
+          hint={rulEstimates.length ? `${rulEstimates.length} estimate(s)` : undefined}
+        />
+      </div>
+    </div>
+  );
 }
 
 // ── DTCPanel ────────────────────────────────────────────────────────────────
@@ -173,6 +247,8 @@ function dtcCodeFromEvidence(evidence: string[] | undefined): string | null {
 export function DTCPanel() {
   const dtcs = useSessionStore((s) => s.dtcs);
   const diagnoses = useSessionStore((s) => s.diagnoses);
+  const scanProgress = useSessionStore((s) => s.scanProgress);
+  const hasScanRun = useSessionStore((s) => s.hasScanRun);
   const isWorkflowActive = useSessionStore((s) => s.isWorkflowActive);
   const workflowDiagnosisId = useSessionStore((s) => s.workflowDiagnosisId);
   const [expanded, setExpanded] = useState(true);
@@ -189,13 +265,15 @@ export function DTCPanel() {
   const clearHighlights = useSceneStore((s) => s.clearHighlights);
   const focusPart = useSceneStore((s) => s.focusPart);
 
-  const triageRows = sortDtcsForTriage(dtcs);
+  const triageGroups = groupDtcsBySeverity(dtcs);
   const breakdownLabel = dtcTriageBreakdownLabel(dtcs);
   const inRepairDtcCode = isWorkflowActive
     ? dtcCodeFromEvidence(
         diagnoses.find((d) => d.id === (workflowDiagnosisId ?? diagnoses[0]?.id))?.evidence,
       )
     : null;
+
+  const showScanOverview = hasScanRun && !scanProgress;
 
   const applyCatalogPayload = useCallback((payload: unknown) => {
     if (!payload || typeof payload !== "object") return;
@@ -215,8 +293,8 @@ export function DTCPanel() {
       if (!resp.ok) {
         throw new Error(`HTTP ${resp.status}`);
       }
-      const data = (await resp.json()) as SimulatorCatalogResponse;
-      applyCatalogPayload(data);
+      const data = await safeJson<SimulatorCatalogResponse>(resp);
+      if (data) applyCatalogPayload(data);
     } catch (err) {
       setMenuError(`Failed to load simulator DTC menu (${String(err)})`);
     } finally {
@@ -241,8 +319,8 @@ export function DTCPanel() {
       if (!resp.ok) {
         throw new Error(`HTTP ${resp.status}`);
       }
-      const data = (await resp.json()) as SimulatorCatalogResponse;
-      applyCatalogPayload(data);
+      const data = await safeJson<SimulatorCatalogResponse>(resp);
+      if (data) applyCatalogPayload(data);
     } catch (err) {
       setMenuError(`Failed to apply DTC selection (${String(err)})`);
     } finally {
@@ -262,13 +340,15 @@ export function DTCPanel() {
     const affectedPartUids = Array.isArray(dtc.affectedPartUids) ? dtc.affectedPartUids : [];
     if (affectedPartUids.length > 0) {
       highlightParts(affectedPartUids, SEVERITY_TO_HIGHLIGHT[dtc.severity]);
-      focusPart(affectedPartUids[0], 1.2);
+      if (useSessionStore.getState().diagnoses.length <= 1) {
+        focusPart(affectedPartUids[0], 1.2);
+      }
     }
   };
 
   return (
     <div
-      className="w-72 rounded-xl border shadow-2xl backdrop-blur-sm"
+      className="enterprise-card w-72 rounded-sm border shadow-2xl backdrop-blur-sm"
       style={{
         backgroundColor: surfaceTokens.raised,
         borderColor: surfaceTokens.elevated,
@@ -277,16 +357,21 @@ export function DTCPanel() {
       {/* Header */}
       <button
         onClick={() => setExpanded((v) => !v)}
-        className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 transition-colors hover:bg-brand-surface/40"
+        className="flex w-full items-center justify-between rounded-sm px-3 py-2.5 transition-colors hover:bg-brand-surface/50"
       >
         <div className="flex items-center gap-2">
           <div className="text-left">
             <div className="flex items-center gap-2">
-              <span className="text-sm font-semibold text-brand-text">Fault Codes</span>
+              <span className="panel-heading">Fault Codes</span>
               <CountBadge count={dtcs.length} />
             </div>
             {dtcs.length > 0 && (
-              <div className="mt-0.5 text-[10px] font-medium text-brand-muted">{breakdownLabel}</div>
+              <>
+                <div className="text-dense-caption mt-0.5 font-medium text-brand-muted">{breakdownLabel}</div>
+                <div className="text-dense-caption mt-0.5 max-w-[13rem] text-brand-muted/75">
+                  Severity groups · engine/powertrain prioritized over horns, audio, and other peripherals.
+                </div>
+              </>
             )}
           </div>
         </div>
@@ -303,9 +388,23 @@ export function DTCPanel() {
 
       {/* Body */}
       {expanded && (
-        <div className="border-t border-brand-border px-2 pb-2 pt-1.5">
+        <div className="border-t border-brand-border/70 px-2 pb-2 pt-1.5">
+          {showScanOverview && dtcs.length === 0 && (
+            <div className="mb-3 rounded-sm border border-brand-accent/35 bg-brand-accent/5 px-3 py-2">
+              <div className="text-xs font-semibold text-brand-accent">All clear</div>
+              <p className="mt-1 text-[11px] leading-relaxed text-brand-muted">
+                No fault codes were reported for this scan. Review component health and live sensors if
+                symptoms persist.
+              </p>
+            </div>
+          )}
+
+          {showScanOverview && (
+            <ScanResultsOverview />
+          )}
+
           {SHOW_SIMULATOR_MENU && (
-            <div className="mb-2 rounded-lg border border-brand-border bg-brand-surface/60">
+            <div className="enterprise-card mb-2 rounded-lg border">
               <button
                 onClick={() => setMenuExpanded((v) => !v)}
                 className="flex w-full items-center justify-between px-2.5 py-2 text-left"
@@ -387,24 +486,34 @@ export function DTCPanel() {
             </div>
           )}
 
-          {dtcs.length === 0 ? (
+          {!scanProgress && !showScanOverview && dtcs.length === 0 ? (
             <div className="py-4 text-center">
               <p className="text-xs text-brand-muted">No scan performed yet.</p>
               <p className="mt-0.5 text-[11px] text-brand-muted/70">
-                Click <span className="font-medium text-brand-text">Scan Vehicle</span> to start.
+                Click <span className="font-medium text-brand-text">Start Diagnostic Scan</span> to start.
               </p>
             </div>
-          ) : (
-            <div className="max-h-[60vh] overflow-y-auto pr-0.5 scrollbar-thin scrollbar-track-transparent scrollbar-thumb-brand-border">
-              <div className="divide-y divide-brand-border overflow-hidden rounded-b-lg border-y border-brand-border">
-                {triageRows.map((dtc) => (
-                  <DtcRow
-                    key={dtc.code}
-                    dtc={dtc}
-                    isSelected={selectedCode === dtc.code}
-                    isInRepair={inRepairDtcCode === dtc.code}
-                    onSelect={() => handleSelect(dtc)}
-                  />
+          ) : dtcs.length === 0 && scanProgress ? null : dtcs.length === 0 ? null : (
+            <div
+              id="autodiag-dtc-raw-section"
+              className="max-h-[60vh] overflow-y-auto pr-0.5 scrollbar-thin scrollbar-track-transparent scrollbar-thumb-brand-border"
+            >
+              <div className="overflow-hidden rounded-b-lg border-y border-brand-border/80">
+                {triageGroups.map((group) => (
+                  <div key={group.severity} className="border-b border-brand-border/60 last:border-b-0">
+                    <SeveritySectionTitle severity={group.severity} count={group.items.length} />
+                    <div className="divide-y divide-brand-border">
+                      {group.items.map((dtc) => (
+                        <DtcRow
+                          key={dtc.code}
+                          dtc={dtc}
+                          isSelected={selectedCode === dtc.code}
+                          isInRepair={inRepairDtcCode === dtc.code}
+                          onSelect={() => handleSelect(dtc)}
+                        />
+                      ))}
+                    </div>
+                  </div>
                 ))}
               </div>
             </div>

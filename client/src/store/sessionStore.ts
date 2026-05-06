@@ -4,6 +4,25 @@ export type ConnectionStatus = "disconnected" | "connecting" | "connected" | "er
 export type DtcSeverity = "critical" | "high" | "medium" | "low";
 export type DtcStatus = "stored" | "pending" | "permanent";
 export type DiagnosisStatus = "active" | "in_repair" | "resolved" | "rejected";
+export type UxPhase =
+  | "boot"
+  | "vehicle_connection"
+  | "vehicle_ready"
+  | "active_scan"
+  | "scan_results"
+  | "ai_analysis"
+  | "confidence_gate"
+  | "diagnosis_review"
+  | "repair_workflow"
+  | "step_failure_replan"
+  | "session_completion";
+
+export interface LiveLogEntry {
+  id: string;
+  ts: number;
+  scope: "system" | "bridge" | "scan" | "ai" | "workflow" | "safety";
+  message: string;
+}
 
 /** One step from the troubleshoot agent's repair plan. */
 export interface RepairStep {
@@ -15,6 +34,8 @@ export interface RepairStep {
   estimated_minutes: number;
   part_uids: string[];
   "3d_action": string;
+  /** When true (or inferred from copy), UI requires an explicit CAN-write confirmation before Next. */
+  requires_can_write?: boolean;
   outcome_details?: string | null;
   blocked?: boolean;
   replanned_from_step?: number;
@@ -87,6 +108,31 @@ interface SessionState {
   scanProgress: string | null;
   requestConfirmation: ConfirmationRequest | null;
   escalationStatus: string | null;
+  hasScanRun: boolean;
+  uxPhase: UxPhase;
+  liveLog: LiveLogEntry[];
+
+  /** Boot: WebSocket failed `BOOT_WS_FAILURE_THRESHOLD` times before first successful open. */
+  bootWebSocketFailed: boolean;
+  /** Optional degraded-capability warning after boot (e.g. vector DB unavailable). */
+  bootDegradedWarning: string | null;
+  /** True after the bridge socket has opened at least once this session. */
+  bridgeHasEverConnected: boolean;
+  /** Mid-session reconnect cycles since last successful open (UX: “attempt N of 5”). */
+  bridgeReconnectAttempt: number;
+  /** After `MID_SESSION_RECONNECT_MAX` failed reconnects, UI shows a blocking troubleshooting modal. */
+  bridgeReconnectFatal: boolean;
+  /** Incremented from the UI to reset boot-time WS failure counters and force a fresh socket. */
+  wsBootRetryToken: number;
+  /** Increment to request the Live Log drawer to open (impulse). */
+  liveLogPeekNonce: number;
+  /** Increment to scroll the bottom telemetry rail into view (live sensors). */
+  sensorRailPeekNonce: number;
+
+  /** True after technician taps “Run AI Diagnostic Analysis” until review or reset. */
+  aiAnalysisSessionActive: boolean;
+  /** True after “Review Diagnosis” — unlocks Phase 7 diagnosis_review UX. */
+  diagnosisReviewEntered: boolean;
 
   // ── repair workflow ────────────────────────────────────────────
   repairSteps: RepairStep[];
@@ -96,6 +142,8 @@ interface SessionState {
   workflowSequenceId: string | null;
   /** Which diagnosis triggered the current workflow. */
   workflowDiagnosisId: string | null;
+  /** Technician acknowledged Step 0 safety when anomalies/critical telemetry were present. */
+  workflowSafetyAcknowledged: boolean;
 
   setSessionId: (id: string) => void;
   setVin: (vin: string) => void;
@@ -117,6 +165,26 @@ interface SessionState {
   setScanProgress: (progress: string | null) => void;
   setRequestConfirmation: (req: ConfirmationRequest | null) => void;
   setEscalationStatus: (status: string | null) => void;
+  setHasScanRun: (value: boolean) => void;
+  setUxPhase: (phase: UxPhase) => void;
+  addLiveLog: (entry: Omit<LiveLogEntry, "id" | "ts"> & { ts?: number }) => void;
+  clearLiveLog: () => void;
+
+  setBootWebSocketFailed: (value: boolean) => void;
+  setBootDegradedWarning: (message: string | null) => void;
+  setBridgeHasEverConnected: (value: boolean) => void;
+  setBridgeReconnectAttempt: (n: number) => void;
+  setBridgeReconnectFatal: (value: boolean) => void;
+  bumpWsBootRetry: () => void;
+  resetBridgeReconnectUi: () => void;
+  peekLiveLog: () => void;
+  peekSensorRail: () => void;
+  /** Starts Phase 5 AI analysis session (bottom sheet + reasoning rail). */
+  startAiAnalysisSession: () => void;
+  /** Technician acknowledges hypotheses → Phase 7 (closes AI bottom sheet). */
+  enterDiagnosisReview: () => void;
+  /** Clears AI session flags (e.g. Clear diagnoses). */
+  resetAnalysisUx: () => void;
   /** Begin a fresh scan while preserving long-lived session context. */
   beginScan: () => void;
   /** Start the workflow with the given steps and sequence ID. */
@@ -129,6 +197,8 @@ interface SessionState {
   updateStepOutcome: (index: number, outcome: string) => void;
   /** Clear the workflow panel (after completion or dismiss). */
   clearWorkflow: () => void;
+  /** Acknowledge Step 0 safety gate (required before advancing when anomalies are present). */
+  acknowledgeWorkflowSafety: () => void;
   /** Update the lifecycle status of a specific diagnosis. */
   updateDiagnosisStatus: (id: string, status: DiagnosisStatus) => void;
   /** Pin which diagnosis triggered the active workflow. */
@@ -154,12 +224,28 @@ export const useSessionStore = create<SessionState>((set) => ({
   scanProgress: null,
   requestConfirmation: null,
   escalationStatus: null,
+  hasScanRun: false,
+  uxPhase: "vehicle_connection",
+  liveLog: [],
+
+  bootWebSocketFailed: false,
+  bootDegradedWarning: null,
+  bridgeHasEverConnected: false,
+  bridgeReconnectAttempt: 0,
+  bridgeReconnectFatal: false,
+  wsBootRetryToken: 0,
+  liveLogPeekNonce: 0,
+  sensorRailPeekNonce: 0,
+
+  aiAnalysisSessionActive: false,
+  diagnosisReviewEntered: false,
 
   repairSteps: [],
   activeRepairStep: 0,
   isWorkflowActive: false,
   workflowSequenceId: null,
   workflowDiagnosisId: null,
+  workflowSafetyAcknowledged: false,
 
   setSessionId: (id) => set({ sessionId: id }),
   setVin: (vin) => set({ vin }),
@@ -184,17 +270,74 @@ export const useSessionStore = create<SessionState>((set) => ({
   setScanProgress: (progress) => set({ scanProgress: progress }),
   setRequestConfirmation: (req) => set({ requestConfirmation: req }),
   setEscalationStatus: (status) => set({ escalationStatus: status }),
+  setHasScanRun: (value) => set({ hasScanRun: value }),
+  setUxPhase: (phase) => set({ uxPhase: phase }),
+  addLiveLog: (entry) =>
+    set((s) => ({
+      liveLog: [
+        ...s.liveLog.slice(-299),
+        {
+          id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          ts: entry.ts ?? Date.now(),
+          scope: entry.scope,
+          message: entry.message,
+        },
+      ],
+    })),
+  clearLiveLog: () => set({ liveLog: [] }),
+
+  setBootWebSocketFailed: (value) => set({ bootWebSocketFailed: value }),
+  setBootDegradedWarning: (message) => set({ bootDegradedWarning: message }),
+  setBridgeHasEverConnected: (value) => set({ bridgeHasEverConnected: value }),
+  setBridgeReconnectAttempt: (n) => set({ bridgeReconnectAttempt: n }),
+  setBridgeReconnectFatal: (value) => set({ bridgeReconnectFatal: value }),
+  bumpWsBootRetry: () =>
+    set((s) => ({
+      wsBootRetryToken: s.wsBootRetryToken + 1,
+      bootWebSocketFailed: false,
+      bridgeReconnectFatal: false,
+      bridgeReconnectAttempt: 0,
+    })),
+  resetBridgeReconnectUi: () =>
+    set({ bridgeReconnectAttempt: 0, bridgeReconnectFatal: false }),
+
+  peekLiveLog: () => set((s) => ({ liveLogPeekNonce: s.liveLogPeekNonce + 1 })),
+  peekSensorRail: () => set((s) => ({ sensorRailPeekNonce: s.sensorRailPeekNonce + 1 })),
+
+  startAiAnalysisSession: () =>
+    set({
+      aiAnalysisSessionActive: true,
+      diagnosisReviewEntered: false,
+    }),
+
+  enterDiagnosisReview: () =>
+    set({
+      diagnosisReviewEntered: true,
+      aiAnalysisSessionActive: false,
+    }),
+
+  resetAnalysisUx: () =>
+    set({
+      aiAnalysisSessionActive: false,
+      diagnosisReviewEntered: false,
+    }),
+
   beginScan: () =>
     set({
       dtcs: [],
       diagnoses: [],
       requestConfirmation: null,
       escalationStatus: null,
+      hasScanRun: false,
+      uxPhase: "active_scan",
       repairSteps: [],
       activeRepairStep: 0,
       isWorkflowActive: false,
       workflowSequenceId: null,
       workflowDiagnosisId: null,
+      workflowSafetyAcknowledged: false,
+      aiAnalysisSessionActive: false,
+      diagnosisReviewEntered: false,
     }),
 
   setWorkflow: (steps, sequenceId, activeStep) =>
@@ -203,6 +346,7 @@ export const useSessionStore = create<SessionState>((set) => ({
       activeRepairStep: steps.length > 0 ? activeStep ?? 1 : 0,
       isWorkflowActive: steps.length > 0,
       workflowSequenceId: sequenceId,
+      workflowSafetyAcknowledged: false,
     }),
 
   advanceStep: () =>
@@ -232,7 +376,10 @@ export const useSessionStore = create<SessionState>((set) => ({
       isWorkflowActive: false,
       workflowSequenceId: null,
       workflowDiagnosisId: null,
+      workflowSafetyAcknowledged: false,
     }),
+
+  acknowledgeWorkflowSafety: () => set({ workflowSafetyAcknowledged: true }),
 
   updateDiagnosisStatus: (id, status) =>
     set((s) => ({
@@ -258,10 +405,24 @@ export const useSessionStore = create<SessionState>((set) => ({
       scanProgress: null,
       requestConfirmation: null,
       escalationStatus: null,
+      hasScanRun: false,
+      uxPhase: "vehicle_connection",
+      liveLog: [],
       repairSteps: [],
       activeRepairStep: 0,
       isWorkflowActive: false,
       workflowSequenceId: null,
       workflowDiagnosisId: null,
+      workflowSafetyAcknowledged: false,
+      bootWebSocketFailed: false,
+      bootDegradedWarning: null,
+      bridgeHasEverConnected: false,
+      bridgeReconnectAttempt: 0,
+      bridgeReconnectFatal: false,
+      wsBootRetryToken: 0,
+      liveLogPeekNonce: 0,
+      sensorRailPeekNonce: 0,
+      aiAnalysisSessionActive: false,
+      diagnosisReviewEntered: false,
     }),
 }));

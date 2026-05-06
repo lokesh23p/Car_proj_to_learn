@@ -2,19 +2,27 @@
 @tailwind components;
 @tailwind utilities;
 
+@import url("https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Share+Tech+Mono&display=swap");
+
 html,
 body {
   height: 100%;
   margin: 0;
   padding: 0;
   background-color: #000000;
-  color: #EBEBEB;
+  background-image:
+    radial-gradient(circle at 16% 10%, rgba(0, 229, 255, 0.07), transparent 34%),
+    radial-gradient(circle at 82% 0%, rgba(59, 130, 246, 0.08), transparent 30%),
+    radial-gradient(circle at 50% 120%, rgba(16, 185, 129, 0.05), transparent 38%),
+    linear-gradient(180deg, rgba(3, 15, 19, 0.9) 0%, rgba(0, 0, 0, 1) 68%);
+  color: #c7e7ef;
   color-scheme: dark;
-  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-family: "Share Tech Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  letter-spacing: 0.015em;
 }
 
 * {
-  scrollbar-color: #2B3540 #0B0D10;
+  scrollbar-color: #2a6a75 #000000;
   scrollbar-width: thin;
 }
 
@@ -24,27 +32,27 @@ body {
 }
 
 *::-webkit-scrollbar-track {
-  background: #0B0D10;
-  border-left: 1px solid #1A2027;
+  background: #000000;
+  border-left: 1px solid #0F4550;
 }
 
 *::-webkit-scrollbar-thumb {
   min-height: 44px;
-  background: linear-gradient(180deg, #2B3540 0%, #1A2027 100%);
-  border: 2px solid #0B0D10;
-  border-radius: 999px;
+  background: linear-gradient(180deg, #2A6A75 0%, #0F4550 100%);
+  border: 1px solid #000000;
+  border-radius: 2px;
 }
 
 *::-webkit-scrollbar-thumb:hover {
-  background: linear-gradient(180deg, #06B6D4 0%, #2B3540 100%);
+  background: linear-gradient(180deg, #5FD5E8 0%, #2A6A75 100%);
 }
 
 *::-webkit-scrollbar-thumb:active {
-  background: #06B6D4;
+  background: #00E5FF;
 }
 
 *::-webkit-scrollbar-corner {
-  background: #0B0D10;
+  background: #000000;
 }
 
 #__next,
@@ -54,6 +62,192 @@ main {
 
 .autodiag-panel-fill > * {
   width: 100%;
+}
+
+.font-display {
+  font-family: "Orbitron", "Share Tech Mono", monospace;
+}
+
+.crt-panel {
+  position: relative;
+  isolation: isolate;
+}
+
+.crt-panel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    0deg,
+    transparent,
+    transparent 3px,
+    rgba(0, 229, 255, 0.012) 3px,
+    rgba(0, 229, 255, 0.012) 4px
+  );
+}
+
+.crt-panel::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+  background:
+    linear-gradient(145deg, rgba(128, 242, 255, 0.05) 0%, rgba(128, 242, 255, 0) 38%),
+    linear-gradient(325deg, rgba(59, 130, 246, 0.06) 0%, rgba(59, 130, 246, 0) 36%);
+}
+
+.enterprise-surface {
+  border: 1px solid rgba(0, 229, 255, 0.22);
+  background:
+    linear-gradient(180deg, rgba(5, 18, 24, 0.86) 0%, rgba(1, 8, 11, 0.92) 100%),
+    radial-gradient(circle at 12% -30%, rgba(128, 242, 255, 0.08), transparent 48%);
+  box-shadow:
+    inset 0 1px 0 rgba(128, 242, 255, 0.12),
+    inset 0 -1px 0 rgba(0, 229, 255, 0.08),
+    0 0 0 1px rgba(0, 229, 255, 0.05),
+    0 18px 30px rgba(0, 0, 0, 0.48),
+    0 0 24px rgba(0, 229, 255, 0.08);
+  backdrop-filter: blur(6px);
+}
+
+.enterprise-card {
+  border: 1px solid rgba(95, 213, 232, 0.26);
+  background:
+    linear-gradient(180deg, rgba(6, 22, 30, 0.88) 0%, rgba(2, 10, 13, 0.94) 100%),
+    radial-gradient(circle at 110% -40%, rgba(128, 242, 255, 0.08), transparent 50%);
+  box-shadow:
+    inset 0 1px 0 rgba(128, 242, 255, 0.11),
+    0 8px 18px rgba(0, 0, 0, 0.38);
+}
+
+.enterprise-tab {
+  border-radius: 2px;
+  border: 1px solid rgba(95, 213, 232, 0.2);
+  background: linear-gradient(180deg, rgba(7, 24, 31, 0.85) 0%, rgba(3, 12, 16, 0.95) 100%);
+  color: #93afbb;
+  transition: 180ms ease;
+}
+
+.enterprise-tab:hover {
+  border-color: rgba(141, 245, 255, 0.55);
+  color: #bdebf2;
+}
+
+.enterprise-tab-active {
+  border-color: rgba(96, 165, 250, 0.75);
+  background: linear-gradient(180deg, rgba(17, 45, 88, 0.92) 0%, rgba(9, 24, 50, 0.95) 100%);
+  color: #dbeafe;
+  box-shadow:
+    inset 0 1px 0 rgba(147, 197, 253, 0.4),
+    0 0 12px rgba(59, 130, 246, 0.28);
+}
+
+.ui-title {
+  font-family: "Orbitron", "Share Tech Mono", monospace;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  font-weight: 600;
+  text-rendering: geometricPrecision;
+}
+
+.ui-label {
+  font-family: "Orbitron", "Share Tech Mono", monospace;
+  font-size: 10px;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: #7faab5;
+  font-weight: 500;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: #7faab5;
+  opacity: 1;
+}
+
+.btn-enterprise {
+  border-radius: 2px;
+  border: 1px solid rgba(0, 229, 255, 0.26);
+  background:
+    linear-gradient(180deg, rgba(10, 32, 40, 0.92) 0%, rgba(3, 12, 16, 0.92) 100%);
+  color: #b7dce5;
+  box-shadow:
+    inset 0 1px 0 rgba(128, 242, 255, 0.08),
+    0 4px 14px rgba(0, 0, 0, 0.3);
+  transition: 180ms ease;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+}
+
+.btn-enterprise:hover {
+  border-color: rgba(128, 242, 255, 0.65);
+  background:
+    linear-gradient(180deg, rgba(12, 45, 58, 0.95) 0%, rgba(4, 20, 28, 0.95) 100%);
+  color: #8df5ff;
+  transform: translateY(-1px);
+}
+
+.btn-enterprise:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  border-radius: 2px;
+  border: 1px solid #67e8f9;
+  background: linear-gradient(180deg, #4be8ff 0%, #00b4cc 100%);
+  color: #001419;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 8px 18px rgba(0, 180, 204, 0.4),
+    0 0 12px rgba(0, 229, 255, 0.22);
+  transition: 180ms ease;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.btn-primary:hover {
+  background: linear-gradient(180deg, #8ef7ff 0%, #2ad0ea 100%);
+  border-color: #a5f3fc;
+  transform: translateY(-1px);
+}
+
+.text-dense-caption {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  line-height: 1.35;
+}
+
+.panel-heading {
+  font-family: "Orbitron", "Share Tech Mono", monospace;
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #bdebf2;
+}
+
+.telemetry-shell {
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background:
+    linear-gradient(165deg, rgba(10, 30, 50, 0.92) 0%, rgba(4, 14, 24, 0.96) 55%, rgba(2, 10, 13, 0.98) 100%),
+    radial-gradient(circle at 8% -30%, rgba(56, 189, 248, 0.2), transparent 48%),
+    radial-gradient(circle at 90% 120%, rgba(16, 185, 129, 0.1), transparent 42%);
+  box-shadow:
+    inset 0 1px 0 rgba(186, 230, 253, 0.2),
+    inset 0 -1px 0 rgba(56, 189, 248, 0.14),
+    0 10px 22px rgba(2, 8, 20, 0.55),
+    0 0 20px rgba(56, 189, 248, 0.16);
+}
+
+.telemetry-chip {
+  border: 1px solid rgba(56, 189, 248, 0.38);
+  background:
+    linear-gradient(180deg, rgba(8, 35, 54, 0.88) 0%, rgba(3, 16, 25, 0.95) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(186, 230, 253, 0.14),
+    0 4px 10px rgba(2, 8, 20, 0.45);
 }
 
 @keyframes critical-alert-slide {
@@ -87,4 +281,49 @@ main {
 
 .animate-xray-pulse {
   animation: xray-pulse 2s ease-in-out infinite;
+}
+
+@keyframes autodiag-dock-slide-up {
+  from {
+    transform: translateY(calc(100% + 8px));
+    opacity: 0.85;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.animate-autodiag-dock {
+  animation: autodiag-dock-slide-up 0.38s ease-out both;
+}
+
+@keyframes autodiag-rail-from-right {
+  from {
+    transform: translateX(100%);
+    opacity: 0.9;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+.animate-autodiag-right-rail {
+  animation: autodiag-rail-from-right 0.32s ease-out both;
+}
+
+@keyframes phase0-boot-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-phase0-boot-enter {
+  animation: phase0-boot-enter 0.45s ease-out both;
 }

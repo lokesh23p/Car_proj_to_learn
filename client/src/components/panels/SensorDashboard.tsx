@@ -97,8 +97,8 @@ const PID_DEFS: PidDef[] = [
 
 // ── Panel height when open ───────────────────────────────────────────────────
 
-const HEADER_HEIGHT = 48;
-const PANEL_HEIGHT = 208;
+const HEADER_HEIGHT = 52;
+const PANEL_HEIGHT = 248;
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8765";
 const SHOW_SIMULATOR_MENU = process.env.NODE_ENV === "development";
 
@@ -116,19 +116,19 @@ const SENSOR_FAULT_OPTIONS: SensorFaultOption[] = [
     id: "overheat",
     label: "Overheat",
     description: "Coolant climbs toward critical temperature.",
-    accent: "border-brand-critical/50 bg-[#1a0000] text-brand-critical hover:border-brand-critical/80",
+    accent: "border-brand-critical/50 bg-[#041218] text-brand-critical hover:border-brand-critical/80",
   },
   {
     id: "misfire",
     label: "Misfire",
     description: "RPM jitters and MAF intermittently drops.",
-    accent: "border-brand-warning/50 bg-[#1a0800] text-brand-warning hover:border-brand-warning/80",
+    accent: "border-brand-warning/50 bg-[#031014] text-brand-warning hover:border-brand-warning/80",
   },
   {
     id: "lean",
     label: "Lean",
     description: "Short fuel trim ramps high over time.",
-    accent: "border-brand-gold/50 bg-[#1a1400] text-brand-gold hover:border-brand-gold/80",
+    accent: "border-brand-gold/50 bg-[#020E12] text-brand-gold hover:border-brand-gold/80",
   },
   {
     id: "reset",
@@ -140,6 +140,12 @@ const SENSOR_FAULT_OPTIONS: SensorFaultOption[] = [
 
 interface SimulatorStatusResponse {
   active_fault?: string | null;
+}
+
+async function safeJson<T>(resp: Response): Promise<T | null> {
+  const raw = await resp.text();
+  if (!raw.trim()) return null;
+  return JSON.parse(raw) as T;
 }
 
 function rulBarClass(estimate: RulEstimate): string {
@@ -154,7 +160,13 @@ function rulBarClass(estimate: RulEstimate): string {
 
 // ── SensorDashboard ──────────────────────────────────────────────────────────
 
-export function SensorDashboard({ forceOpen = false }: { forceOpen?: boolean }) {
+export function SensorDashboard({
+  forceOpen = false,
+  onRequestCollapse,
+}: {
+  forceOpen?: boolean;
+  onRequestCollapse?: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const [menuExpanded, setMenuExpanded] = useState(true);
   const [activeFault, setActiveFault] = useState<string | null>(null);
@@ -184,8 +196,8 @@ export function SensorDashboard({ forceOpen = false }: { forceOpen?: boolean }) 
       if (!resp.ok) {
         throw new Error(`HTTP ${resp.status}`);
       }
-      const data = (await resp.json()) as SimulatorStatusResponse;
-      setActiveFault(data.active_fault ? String(data.active_fault) : null);
+      const data = await safeJson<SimulatorStatusResponse>(resp);
+      setActiveFault(data?.active_fault ? String(data.active_fault) : null);
     } catch (err) {
       setMenuError(`Failed to load simulator sensor status (${String(err)})`);
     }
@@ -218,7 +230,7 @@ export function SensorDashboard({ forceOpen = false }: { forceOpen?: boolean }) 
 
   return (
     <div
-      className="pointer-events-auto w-full overflow-hidden border-t backdrop-blur-sm transition-all duration-300"
+      className="telemetry-shell pointer-events-auto w-full overflow-hidden border-t shadow-[0_-6px_20px_rgba(0,0,0,0.35)] backdrop-blur-sm transition-all duration-300"
       style={{
         height: forceOpen ? "fit-content" : expanded ? PANEL_HEIGHT + HEADER_HEIGHT : HEADER_HEIGHT,
         minHeight: forceOpen ? "fit-content" : undefined,
@@ -227,11 +239,19 @@ export function SensorDashboard({ forceOpen = false }: { forceOpen?: boolean }) 
       }}
     >
       {/* ── Toggle bar ──────────────────────────────────────────────────────── */}
-      <button
+      <div
+        role="button"
+        tabIndex={0}
         onClick={() => {
           if (!forceOpen) setOpen((v) => !v);
         }}
-        className="flex w-full items-center gap-4 px-4 transition-colors hover:bg-brand-surface/60"
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            if (!forceOpen) setOpen((v) => !v);
+          }
+        }}
+        className="flex w-full items-center gap-4 border-b border-sky-400/25 px-4 transition-colors hover:bg-sky-950/35"
         style={{ height: HEADER_HEIGHT }}
       >
         <div className="flex min-w-0 items-center gap-2.5">
@@ -240,26 +260,31 @@ export function SensorDashboard({ forceOpen = false }: { forceOpen?: boolean }) 
             className="h-2 w-2 shrink-0 rounded-full"
             style={{ backgroundColor: isStreaming ? statusTokens.ok : surfaceTokens.floating }}
           />
-          <span className="whitespace-nowrap text-xs font-semibold text-brand-text">
-            Live Telemetry
-          </span>
+          <div className="flex min-w-0 flex-col">
+            <span className="ui-title whitespace-nowrap text-[13px] font-semibold text-sky-100">
+              Live Telemetry
+            </span>
+            <span className="text-[10px] uppercase tracking-[0.16em] text-brand-muted/80">
+              Sensor Stream
+            </span>
+          </div>
         </div>
 
         {!expanded && (
-          <div className="min-w-0 flex-1 text-left">
+          <div className="min-w-0 flex-1">
             {criticalSummary ? (
-              <span className="block truncate text-[11px] text-brand-muted">
+              <div className="inline-flex max-w-full items-center gap-1.5 rounded-sm border border-brand-border/60 bg-brand-surface/40 px-2 py-1 text-xs">
                 <span
-                  className="mr-1 font-semibold uppercase"
+                  className="shrink-0 font-semibold uppercase"
                   style={{ color: gaugeStatusColor(criticalSummary.status) }}
                 >
                   {criticalSummary.label}
                 </span>
-                <span className="font-mono tabular-nums text-brand-text">{criticalSummary.value}</span>
-                <span className="ml-1 text-brand-muted/70">{criticalSummary.unit}</span>
-              </span>
+                <span className="truncate font-mono tabular-nums text-brand-text">{criticalSummary.value}</span>
+                <span className="shrink-0 text-brand-muted/70">{criticalSummary.unit}</span>
+              </div>
             ) : (
-              <span className="block truncate text-[11px] text-brand-muted">
+              <span className="inline-flex max-w-full rounded-sm border border-brand-border/60 bg-brand-surface/35 px-2 py-1 text-xs text-brand-muted">
                 Waiting for telemetry stream
               </span>
             )}
@@ -268,13 +293,23 @@ export function SensorDashboard({ forceOpen = false }: { forceOpen?: boolean }) 
 
         <div className="ml-auto flex shrink-0 items-center gap-2">
           <span
-            className="rounded-full border px-2 py-0.5 text-[10px] font-semibold text-brand-muted"
+            className="rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-brand-muted"
             style={{
               backgroundColor: surfaceTokens.elevated,
               borderColor: surfaceTokens.overlay,
             }}
           >
             {livePids.size} PID{livePids.size === 1 ? "" : "s"}
+          </span>
+          <span
+            className="rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide"
+            style={{
+              borderColor: isStreaming ? `${statusTokens.ok}66` : surfaceTokens.overlay,
+              color: isStreaming ? statusTokens.ok : "#7aa0aa",
+              backgroundColor: isStreaming ? `${statusTokens.ok}14` : surfaceTokens.overlay,
+            }}
+          >
+            {isStreaming ? "Connected" : "Idle"}
           </span>
           {alertCount > 0 && (
             <span
@@ -292,6 +327,43 @@ export function SensorDashboard({ forceOpen = false }: { forceOpen?: boolean }) 
               {visibleRul.length} RUL
             </span>
           )}
+          {!forceOpen && expanded && (
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                setOpen(false);
+              }}
+              className="inline-flex h-5 w-5 items-center justify-center rounded-sm border border-brand-border/60 text-brand-muted transition-colors hover:bg-brand-surface hover:text-brand-text"
+              title="Collapse telemetry panel"
+              aria-label="Collapse telemetry panel"
+            >
+              <svg className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="none" aria-hidden>
+                <path d="M4 10h12" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+              </svg>
+            </button>
+          )}
+          {!expanded && (
+            <span className="inline-flex items-center rounded-sm border border-brand-border/70 bg-brand-surface/45 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-brand-muted">
+              Expand
+            </span>
+          )}
+          {(expanded && forceOpen && onRequestCollapse) && (
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                onRequestCollapse();
+              }}
+              className="inline-flex h-5 w-5 items-center justify-center rounded-sm border border-brand-border/60 text-brand-muted transition-colors hover:bg-brand-surface hover:text-brand-text"
+              title="Close telemetry panel"
+              aria-label="Close telemetry panel"
+            >
+              <svg className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="none" aria-hidden>
+                <path d="M4 10h12" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+              </svg>
+            </button>
+          )}
           <svg
             className={`h-4 w-4 text-brand-muted transition-transform duration-300 ease-out ${expanded ? "rotate-180" : ""}`}
             fill="none"
@@ -302,7 +374,7 @@ export function SensorDashboard({ forceOpen = false }: { forceOpen?: boolean }) 
             <path strokeLinecap="round" strokeLinejoin="round" d="M5 15l7-7 7 7" />
           </svg>
         </div>
-      </button>
+      </div>
 
       {/* ── Gauge grid ──────────────────────────────────────────────────────── */}
       {expanded && (
@@ -310,64 +382,6 @@ export function SensorDashboard({ forceOpen = false }: { forceOpen?: boolean }) 
           className="overflow-y-auto px-4 py-3"
           style={{ height: forceOpen ? "auto" : PANEL_HEIGHT }}
         >
-          {SHOW_SIMULATOR_MENU && (
-            <div className="mb-2 rounded-lg border border-brand-border bg-brand-surface/60">
-              <button
-                onClick={() => setMenuExpanded((v) => !v)}
-                className="flex w-full items-center justify-between px-2.5 py-2 text-left"
-              >
-                <span className="text-[11px] font-semibold tracking-wide text-brand-accent">
-                  Simulator Sensor Menu
-                </span>
-                <span className="text-[10px] text-brand-muted">
-                  {activeFault ? `Active: ${activeFault}` : menuExpanded ? "Hide" : "Show"}
-                </span>
-              </button>
-
-              {menuExpanded && (
-                <div className="border-t border-brand-border px-2.5 pb-2.5 pt-2">
-                  <div className="grid grid-cols-2 gap-1.5 md:grid-cols-4">
-                    {SENSOR_FAULT_OPTIONS.map((option) => {
-                      const selected = activeFault === option.id;
-                      return (
-                        <button
-                          key={option.id}
-                          onClick={() => void triggerSensorFault(option.id)}
-                          disabled={menuLoading}
-                          className={`rounded-md border px-2 py-1.5 text-left transition-colors disabled:opacity-40 ${option.accent} ${
-                            selected ? "ring-1 ring-brand-accent/60" : ""
-                          }`}
-                        >
-                          <span className="block text-[11px] font-semibold">{option.label}</span>
-                          <span className="mt-0.5 block text-[10px] leading-snug opacity-75">
-                            {option.description}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <div className="mt-2 flex items-center justify-between gap-2">
-                    <p className="text-[10px] text-brand-muted">
-                      {activeFault
-                        ? `Streaming simulator fault: ${activeFault}`
-                        : "Sensor stream is at baseline."}
-                    </p>
-                    <button
-                      onClick={() => void loadSimulatorStatus()}
-                      disabled={menuLoading}
-                      className="rounded-md border border-brand-border px-2 py-1 text-[10px] text-brand-text hover:bg-brand-surface disabled:opacity-40"
-                    >
-                      Refresh
-                    </button>
-                  </div>
-
-                  {menuError && <p className="mt-2 text-[10px] text-brand-critical">{menuError}</p>}
-                </div>
-              )}
-            </div>
-          )}
-
           {livePids.size === 0 ? (
             <div className="flex h-full items-center justify-center">
               <p className="text-xs text-brand-muted">
@@ -409,7 +423,16 @@ export function SensorDashboard({ forceOpen = false }: { forceOpen?: boolean }) 
                   ))}
                 </div>
               )}
-              <div className="flex flex-wrap gap-3">
+              <div className="rounded-md border border-brand-border/55 bg-brand-surface/35 p-2.5">
+                <div className="mb-2 flex items-center justify-between">
+                  <p className="text-[10px] uppercase tracking-[0.16em] text-brand-muted">
+                    Telemetry Channels
+                  </p>
+                  <p className="text-[10px] text-brand-muted/80">
+                    Real-time ECU feed
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-3.5">
                 {PID_DEFS.map((def) => {
                   const reading = livePids.get(def.pid);
                   const history = pidHistory[def.pid] ?? [];
@@ -424,7 +447,71 @@ export function SensorDashboard({ forceOpen = false }: { forceOpen?: boolean }) 
                     />
                   );
                 })}
+                </div>
               </div>
+            </div>
+          )}
+
+          {SHOW_SIMULATOR_MENU && (
+            <div className="mt-2 rounded-lg border border-brand-border/70 bg-brand-surface/60">
+              <button
+                onClick={() => setMenuExpanded((v) => !v)}
+                className="flex w-full items-center justify-between px-2.5 py-2 text-left"
+              >
+                <div className="flex flex-col">
+                  <span className="text-xs font-semibold tracking-wide text-brand-accent">
+                    Simulator Sensor Menu
+                  </span>
+                  <span className="text-[10px] uppercase tracking-[0.14em] text-brand-muted/80">
+                    Dev Controls
+                  </span>
+                </div>
+                <span className="text-[11px] text-brand-muted">
+                  {activeFault ? `Active: ${activeFault}` : menuExpanded ? "Hide" : "Show"}
+                </span>
+              </button>
+
+              {menuExpanded && (
+                <div className="border-t border-brand-border px-2.5 pb-2.5 pt-2">
+                  <div className="grid grid-cols-2 gap-1.5 md:grid-cols-4">
+                    {SENSOR_FAULT_OPTIONS.map((option) => {
+                      const selected = activeFault === option.id;
+                      return (
+                        <button
+                          key={option.id}
+                          onClick={() => void triggerSensorFault(option.id)}
+                          disabled={menuLoading}
+                          className={`rounded-sm border px-2 py-1.5 text-left transition-colors disabled:opacity-40 ${option.accent} ${
+                            selected ? "ring-1 ring-brand-accent/60" : ""
+                          }`}
+                        >
+                          <span className="block text-[11px] font-semibold">{option.label}</span>
+                          <span className="mt-0.5 block text-[10px] leading-snug opacity-75">
+                            {option.description}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="mt-2 flex items-center justify-between gap-2">
+                    <p className="text-[10px] text-brand-muted">
+                      {activeFault
+                        ? `Streaming simulator fault: ${activeFault}`
+                        : "Sensor stream is at baseline."}
+                    </p>
+                    <button
+                      onClick={() => void loadSimulatorStatus()}
+                      disabled={menuLoading}
+                      className="btn-enterprise px-2 py-1 text-[10px]"
+                    >
+                      Refresh
+                    </button>
+                  </div>
+
+                  {menuError && <p className="mt-2 text-[10px] text-brand-critical">{menuError}</p>}
+                </div>
+              )}
             </div>
           )}
         </div>
