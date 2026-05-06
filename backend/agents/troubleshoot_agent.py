@@ -861,12 +861,35 @@ class TroubleshootAgent(AgentInterface):
             )
         return out
 
-    @staticmethod
-    def queue_step_commands(state: DiagnosticState, step: dict[str, Any]) -> None:
+    def queue_step_commands(self, state: DiagnosticState, step: dict[str, Any]) -> None:
         commands = state.setdefault("pending_commands", [])  # type: ignore[typeddict-item]
         part_uids = list(step.get("part_uids") or [])
         if not part_uids:
             return
+
+        # Validation gate: drop UIDs not registered in the vehicle's known assets.
+        # Degrades gracefully when no validator or no profile_id is available.
+        validator = self.tools.get("part_validation") if self.tools else None
+        profile_id = str(state.get("vehicle_profile_id") or "")
+        if validator is not None and profile_id:
+            result = validator.validate(profile_id, part_uids)
+            invalid = list(result.get("invalid") or [])
+            if invalid:
+                logger.warning(
+                    "queue_step_commands: dropping %d unknown part_uid(s) for %s: %s",
+                    len(invalid),
+                    profile_id,
+                    ", ".join(invalid),
+                )
+            part_uids = list(result.get("valid") or [])
+            if not part_uids:
+                logger.warning(
+                    "queue_step_commands: no valid part_uids remain for step %s "
+                    "— skipping 3D commands",
+                    step.get("index"),
+                )
+                return
+
         index = int(step.get("index") or 0)
         action = str(step.get("3d_action") or "highlight").lower()
         motion = list(step.get("motion") or [])
