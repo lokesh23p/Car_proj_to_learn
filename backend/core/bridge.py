@@ -84,6 +84,7 @@ PidReader = Callable[[], Union[list[dict[str, Any]], Awaitable[list[dict[str, An
 _vin_reader: Optional[VinReader] = None
 _dtc_reader: Optional[DtcReader] = None
 _pid_reader: Optional[PidReader] = None
+_obd_error: Optional[str] = None
 _engine: Any | None = None
 _repair_replan_agent: Any | None = None
 
@@ -412,6 +413,11 @@ def set_dtc_reader(reader: Optional[DtcReader]) -> None:
 def set_pid_reader(reader: Optional[PidReader]) -> None:
     global _pid_reader
     _pid_reader = reader
+
+
+def set_obd_error(error: Optional[str]) -> None:
+    global _obd_error
+    _obd_error = error
 
 
 def set_engine(engine: Any | None) -> None:
@@ -978,6 +984,19 @@ async def handle_scan_request(params: dict[str, Any], bus: EventBus) -> dict[str
         "scan.progress",
         {"session_id": session_id, "status": "Connecting..."},
     )
+
+    if _obd_error is not None:
+        await bus.publish(
+            "scan.error",
+            {"session_id": session_id, "error": _obd_error},
+        )
+        return {
+            "status": "error",
+            "method": "scan_request",
+            "scan_type": scan_type,
+            "session_id": session_id,
+            "error": _obd_error,
+        }
 
     result: dict[str, Any] = {
         "status": "ok",

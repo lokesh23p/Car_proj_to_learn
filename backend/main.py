@@ -34,6 +34,7 @@ from backend.core.bridge import (
     set_vin_reader,
     set_dtc_reader,
     set_pid_reader,
+    set_obd_error,
 )
 from backend.core.ace_scheduler import get_ace_scheduler
 from backend.core.event_bus import get_event_bus
@@ -199,21 +200,126 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         set_pid_reader(_pid_reader)
         logger.info("Bridge OBD readers installed (simulator-first)")
     else:
-        # Explicitly unset so production wiring can install real connectors later.
-        set_vin_reader(None)
-        set_dtc_reader(None)
-        set_pid_reader(None)
-        logger.info("Bridge OBD readers disabled (AUTODIAG_USE_SIMULATOR=0)")
+        # ── Real ELM327 hardware ────────────────────────────────────────────
+        import json as _json
+        import math as _math
+        import time as _time
+
+        _obd_port = os.getenv("OBD_PORT", "COM3")
+        _obd_baud = int(os.getenv("OBD_BAUDRATE", "38400"))
+        _obd_client = None
+
+        try:
+            from backend.services.connector.elm327_client import ELM327Client
+            _obd_client = ELM327Client(port=_obd_port, baud=_obd_baud)
+            _obd_client._init_adapter()
+            logger.info("ELM327 adapter connected: port=%s baud=%d", _obd_port, _obd_baud)
+        except Exception as exc:  # noqa: BLE001
+            logger.error(
+                "ELM327 adapter init failed on %s — %s: %s",
+                _obd_port, type(exc).__name__, exc,
+            )
+            set_obd_error(f"OBD adapter unavailable on {_obd_port}: {exc}")
+            set_vin_reader(None)
+            set_dtc_reader(None)
+            set_pid_reader(None)
+        else:
+            # Load DTC catalog for metadata enrichment (code → description/severity)
+            _dtc_meta: dict[str, dict] = {}
+            _catalog_path = os.path.join(
+                os.path.dirname(__file__), "services", "connector", "dtc_catalog.json"
+            )
+            try:
+                with open(_catalog_path) as _f:
+                    _dtc_meta = {
+                        e["code"]: e
+                        for e in _json.load(_f).get("dtcs", [])
+                    }
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("dtc_catalog.json load failed: %s", exc)
+
+            _pid_plan = [
+                ("0C", "rpm"),
+                ("05", "coolant_temp"),
+                ("0F", "intake_air_temp"),
+                ("11", "throttle"),
+                ("04", "engine_load"),
+                ("10", "maf"),
+                ("42", "control_module_voltage"),
+            ]
+            _pid_units = {
+                "04": "%", "05": "°C", "0C": "rpm",
+                "0F": "°C", "10": "g/s", "11": "%", "42": "V",
+            }
+
+            def _vin_reader() -> str:
+                return _obd_client.read_vin()
+
+            def _dtc_reader() -> list[dict]:
+                stored = _obd_client.read_dtcs()
+                pending = _obd_client.read_pending_dtcs()
+                seen: set[str] = set()
+                out: list[dict] = []
+                for code in stored:
+                    meta = _dtc_meta.get(code, {})
+                    out.append({
+                        "code": code,
+                        "description": str(meta.get("description") or ""),
+                        "severity": str(meta.get("severity") or "medium"),
+                        "pending": False,
+                        "permanent": False,
+                        "status": "stored",
+                    })
+                    seen.add(code)
+                for code in pending:
+                    if code in seen:
+                        continue
+                    meta = _dtc_meta.get(code, {})
+                    out.append({
+                        "code": code,
+                        "description": str(meta.get("description") or ""),
+                        "severity": str(meta.get("severity") or "medium"),
+                        "pending": True,
+                        "permanent": False,
+                        "status": "pending",
+                    })
+                return out
+
+            def _pid_reader() -> list[dict]:
+                ts = _time.time()
+                out: list[dict] = []
+                for pid, name in _pid_plan:
+                    raw = _obd_client.read_pid(pid)
+                    value = None if (_math.isnan(raw) if isinstance(raw, float) else False) else float(raw)
+                    out.append({
+                        "pid": pid,
+                        "name": name,
+                        "value": value,
+                        "unit": _pid_units.get(pid, ""),
+                        "timestamp": ts,
+                    })
+                return out
+
+            set_vin_reader(_vin_reader)
+            set_dtc_reader(_dtc_reader)
+            set_pid_reader(_pid_reader)
+            logger.info("Bridge OBD readers installed (real ELM327: port=%s)", _obd_port)
 
     logger.info("AutoDiag backend ready")
     yield
     logger.info("AutoDiag backend shutting down")
-    # Drop engine reference on shutdown to avoid stale state in reloads/tests.
     set_engine(None)
     set_repair_replan_agent(None)
     set_vin_reader(None)
     set_dtc_reader(None)
     set_pid_reader(None)
+    set_obd_error(None)
+    if not use_sim and _obd_client is not None:  # type: ignore[possibly-undefined]
+        try:
+            _obd_client.disconnect()
+            logger.info("ELM327 adapter disconnected")
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("ELM327 disconnect error: %s", exc)
     await get_ace_scheduler().stop()
     set_age_client(None, None)
     if _age_client_instance is not None:
