@@ -129,15 +129,15 @@ export function CriticalAlertBanner() {
   return (
     <div className="pointer-events-none fixed inset-x-0 top-12 z-30 animate-critical-alert-slide">
       <div
-        className="pointer-events-auto w-full border-y text-[#CFF9FF] shadow-2xl backdrop-blur-sm"
+        className="pointer-events-auto w-full border-y text-[#FFD7D7] shadow-2xl backdrop-blur-sm"
         style={{
-          backgroundColor: "#041218F2",
+          backgroundColor: "#1A0707F2",
           backgroundImage:
-            "linear-gradient(100deg, rgba(0,229,255,0.04) 0%, rgba(0,229,255,0.14) 45%, rgba(0,229,255,0.04) 72%)",
+            "linear-gradient(100deg, rgba(239,68,68,0.08) 0%, rgba(239,68,68,0.2) 45%, rgba(239,68,68,0.08) 72%)",
           backgroundSize: "220% 100%",
           animation: "critical-alert-shimmer 2.6s linear infinite",
-          borderColor: "rgba(0,229,255,0.4)",
-          boxShadow: "0 0 18px rgba(0,229,255,0.22)",
+          borderColor: "rgba(239,68,68,0.55)",
+          boxShadow: "0 0 20px rgba(239,68,68,0.3)",
         }}
         role="alert"
         aria-live="assertive"
@@ -147,19 +147,19 @@ export function CriticalAlertBanner() {
             <div
               key={alert.id}
               className="grid min-h-[52px] grid-cols-[auto_minmax(0,1fr)_minmax(220px,0.36fr)_auto] items-center gap-3 border-b px-4 py-2 last:border-b-0"
-              style={{ borderColor: "rgba(0,229,255,0.22)" }}
+              style={{ borderColor: "rgba(239,68,68,0.3)" }}
             >
               <WarningTriangleIcon />
-              <p className="min-w-0 truncate text-sm font-semibold tracking-wide text-[#E6FDFF]">
+              <p className="min-w-0 truncate text-sm font-semibold tracking-wide text-[#FFE9E9]">
                 {criticalAlertText(alert)}
               </p>
-              <p className="min-w-0 truncate text-right text-xs font-medium text-[#8EDCE8]">
+              <p className="min-w-0 truncate text-right text-xs font-medium text-[#FCA5A5]">
                 {criticalAlertRecommendation(alert)}
               </p>
               <button
                 type="button"
                 onClick={() => dismissAlert(alert.id)}
-                className="flex h-8 w-8 items-center justify-center rounded-sm text-[#8EDCE8] transition-colors hover:bg-[#00E5FF1A] hover:text-[#E6FDFF]"
+                className="flex h-8 w-8 items-center justify-center rounded-sm text-[#FCA5A5] transition-colors hover:bg-[#EF444433] hover:text-[#FFE9E9]"
                 aria-label={`Dismiss ${alert.sensorName} critical alert`}
                 title="Dismiss alert"
               >
@@ -175,7 +175,7 @@ export function CriticalAlertBanner() {
                 <button
                   type="button"
                   onClick={() => setExpanded(true)}
-                  className="text-xs font-semibold text-[#BEEFF5] underline-offset-2 hover:text-[#E6FDFF] hover:underline"
+                  className="text-xs font-semibold text-[#FECACA] underline-offset-2 hover:text-[#FFE9E9] hover:underline"
                 >
                   and {moreCount} more
                 </button>
@@ -184,7 +184,7 @@ export function CriticalAlertBanner() {
                 <button
                   type="button"
                   onClick={() => setExpanded(false)}
-                  className="text-xs font-semibold text-[#8EDCE8] underline-offset-2 hover:text-[#E6FDFF] hover:underline"
+                  className="text-xs font-semibold text-[#FCA5A5] underline-offset-2 hover:text-[#FFE9E9] hover:underline"
                 >
                   Show fewer
                 </button>

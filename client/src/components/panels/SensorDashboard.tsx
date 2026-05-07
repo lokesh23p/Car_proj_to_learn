@@ -95,6 +95,17 @@ const PID_DEFS: PidDef[] = [
   },
 ];
 
+const COMPACT_HEADER_PIDS: Array<{ pid: string; label: string; decimals: number }> = [
+  { pid: "RPM", label: "RPM", decimals: 0 },
+  { pid: "COOLANT_TEMP", label: "COOLANT", decimals: 1 },
+  { pid: "INTAKE_TEMP", label: "INTAKE", decimals: 1 },
+  { pid: "THROTTLE", label: "THROTTLE", decimals: 1 },
+  { pid: "MAF", label: "MAF", decimals: 2 },
+  { pid: "BATTERY", label: "BATTERY", decimals: 2 },
+  { pid: "ENGINE_LOAD", label: "LOAD", decimals: 1 },
+  { pid: "FUEL_TRIM", label: "FUEL TRIM", decimals: 1 },
+];
+
 // ── Panel height when open ───────────────────────────────────────────────────
 
 const HEADER_HEIGHT = 52;
@@ -156,6 +167,11 @@ function rulBarClass(estimate: RulEstimate): string {
     return "bg-brand-gold";
   }
   return "bg-brand-lime";
+}
+
+function formatCompactPid(value: number | undefined, unit: string | undefined, decimals: number): string {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "--";
+  return `${value.toFixed(decimals)}${unit ? ` ${unit}` : ""}`;
 }
 
 // ── SensorDashboard ──────────────────────────────────────────────────────────
@@ -271,8 +287,25 @@ export function SensorDashboard({
         </div>
 
         {!expanded && (
-          <div className="min-w-0 flex-1">
-            {criticalSummary ? (
+          <div className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap pr-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {livePids.size > 0 ? (
+              <div className="inline-flex items-center gap-1.5">
+                {COMPACT_HEADER_PIDS.map((item) => {
+                  const reading = livePids.get(item.pid);
+                  return (
+                    <span
+                      key={item.pid}
+                      className="inline-flex items-center gap-1 rounded-sm border border-brand-border/60 bg-brand-surface/40 px-1.5 py-0.5 font-mono text-[10px] text-brand-text"
+                    >
+                      <span className="uppercase tracking-wide text-sky-200/70">{item.label}</span>
+                      <span>
+                        {formatCompactPid(reading?.value, reading?.unit, item.decimals)}
+                      </span>
+                    </span>
+                  );
+                })}
+              </div>
+            ) : criticalSummary ? (
               <div className="inline-flex max-w-full items-center gap-1.5 rounded-sm border border-brand-border/60 bg-brand-surface/40 px-2 py-1 text-xs">
                 <span
                   className="shrink-0 font-semibold uppercase"

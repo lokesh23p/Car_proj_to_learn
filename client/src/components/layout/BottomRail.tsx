@@ -140,14 +140,14 @@ export function BottomRail({ forceCompact = false }: { forceCompact?: boolean })
   }, [mode]);
 
   const railHeight = useMemo(() => {
-    if (mode === "REPAIR_ACTIVE") return sensorsExpanded ? "35vh" : "fit-content";
+    if (mode === "REPAIR_ACTIVE") return sensorsExpanded ? "45vh" : "fit-content";
     return "fit-content";
   }, [mode, sensorsExpanded]);
 
   return (
     <div
       id="autodiag-bottom-rail"
-      className="flex max-h-[35vh] min-h-12 w-full flex-col overflow-y-auto transition-[height,max-height] duration-300 ease-in-out"
+      className="flex max-h-[45vh] min-h-12 w-full flex-col overflow-y-auto transition-[height,max-height] duration-300 ease-in-out"
       style={{
         height: railHeight,
         backgroundColor: surfaceTokens.raised,
@@ -161,7 +161,7 @@ export function BottomRail({ forceCompact = false }: { forceCompact?: boolean })
       {mode === "REPAIR_ACTIVE" ? (
         <>
           {sensorsExpanded ? (
-            <div className="max-h-[35vh] shrink-0 overflow-y-auto">
+            <div className="max-h-[45vh] shrink-0 overflow-y-auto">
               <SensorDashboard forceOpen onRequestCollapse={() => setSensorsExpanded(false)} />
             </div>
           ) : (

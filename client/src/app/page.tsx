@@ -331,7 +331,7 @@ const RIGHT_PANEL_MAX_WIDTH = 560;
 export default function Home() {
   /** Collapsed rail (≤1044px): single slide-over with tabs — null = closed */
   const [narrowLeftPanel, setNarrowLeftPanel] = useState<NarrowLeftTab | null>(null);
-  const [leftPanelCollapsed, setLeftPanelCollapsed] = useState(false);
+  const [leftPanelCollapsed, setLeftPanelCollapsed] = useState(true);
   const [leftPanelWidth, setLeftPanelWidth] = useState(280);
   const [rightPanelTab, setRightPanelTab] = useState<RightPanelTab>("diagnoses");
   const [rightPanelCollapsed, setRightPanelCollapsed] = useState(false);
@@ -346,6 +346,7 @@ export default function Home() {
   const [readyBarCollapsed, setReadyBarCollapsed] = useState(false);
   const [showAllRepairsDoneToast, setShowAllRepairsDoneToast] = useState(false);
   const [bootExiting, setBootExiting] = useState(false);
+  const [scanLaunchPending, setScanLaunchPending] = useState(false);
   const xrayMode = useSceneStore((s) => s.xrayMode);
   const dtcs = useSessionStore((s) => s.dtcs);
   const diagnoses = useSessionStore((s) => s.diagnoses);
@@ -575,16 +576,23 @@ export default function Home() {
   }, []);
 
   const handlePrimaryScan = () => {
-    if (scanProgress) return;
-    setScanProgress("Connecting...");
-    sendBridge("scan_request", {
-      scan_type: "full",
-      simulator: true,
-      session_id: sessionId,
-    }).catch((err) => {
-      setScanProgress(null);
-      addLiveLog({ scope: "scan", message: `Scan request failed: ${String(err)}` });
-    });
+    if (scanProgress || scanLaunchPending) return;
+    setScanLaunchPending(true);
+    window.setTimeout(() => {
+      setScanProgress("Connecting...");
+      sendBridge("scan_request", {
+        scan_type: "full",
+        simulator: true,
+        session_id: sessionId,
+      })
+        .catch((err) => {
+          setScanProgress(null);
+          addLiveLog({ scope: "scan", message: `Scan request failed: ${String(err)}` });
+        })
+        .finally(() => {
+          setScanLaunchPending(false);
+        });
+    }, 3500);
   };
 
   const handleCollapsedRunAi = useCallback(() => {
@@ -617,7 +625,7 @@ export default function Home() {
     (!allowNoVinMode && (!vin || connectionStatus !== "connected"));
   const showScanStartingOverlay =
     bootDone &&
-    Boolean(scanProgress) &&
+    (scanLaunchPending || Boolean(scanProgress)) &&
     !hasScanRun &&
     !showConnectionOverlay;
   const showVehicleReadyOverlay = bootDone && !showConnectionOverlay && !hasScanRun && !scanProgress;
@@ -751,14 +759,16 @@ export default function Home() {
       {showVehicleReadyOverlay && (
         <VehicleReadyOverlay
           onStartScan={handlePrimaryScan}
-          disabled={Boolean(scanProgress)}
+          disabled={Boolean(scanProgress) || scanLaunchPending}
           collapsed={readyBarCollapsed}
           onExpand={() => setReadyBarCollapsed(false)}
           leftInsetPx={readyOverlayLeftInset}
         />
       )}
       {showScanStartingOverlay && (
-        <ScanStartingOverlay message={scanProgress ?? "Initializing..."} />
+        <ScanStartingOverlay
+          message={scanLaunchPending ? "Preparing scan session..." : scanProgress ?? "Initializing..."}
+        />
       )}
       {showAllRepairsDoneToast && (
         <div className="pointer-events-none fixed right-4 top-16 z-[46]">
@@ -826,17 +836,19 @@ export default function Home() {
                 leftPanelCollapsed ? "cursor-default" : "cursor-col-resize"
               }`}
             />
-            <div className="mb-2 flex shrink-0 items-center justify-end">
-              <button
-                type="button"
-                onClick={() => setLeftPanelCollapsed((prev) => !prev)}
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm border border-brand-border/60 text-brand-muted transition-colors hover:bg-brand-surface hover:text-brand-text"
-                aria-label={leftPanelCollapsed ? "Expand left panel" : "Collapse left panel"}
-                title={leftPanelCollapsed ? "Expand panel" : "Collapse panel"}
-              >
-                {leftPanelCollapsed ? "›" : "‹"}
-              </button>
-            </div>
+            {!leftPanelCollapsed && (
+              <div className="mb-2 flex shrink-0 items-center justify-end">
+                <button
+                  type="button"
+                  onClick={() => setLeftPanelCollapsed(true)}
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm border border-brand-border/60 text-brand-muted transition-colors hover:bg-brand-surface hover:text-brand-text"
+                  aria-label="Collapse left panel"
+                  title="Collapse panel"
+                >
+                  ‹
+                </button>
+              </div>
+            )}
             {!leftPanelCollapsed && (
               <>
                 <div className="autodiag-panel-fill min-h-0 flex-1 overflow-y-auto max-[1044px]:hidden">
@@ -870,6 +882,15 @@ export default function Home() {
             )}
             {leftPanelCollapsed && (
               <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-1 py-2">
+                <button
+                  type="button"
+                  onClick={() => setLeftPanelCollapsed(false)}
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm border border-brand-border/60 text-brand-muted transition-colors hover:bg-brand-surface hover:text-brand-text"
+                  aria-label="Expand left panel"
+                  title="Expand panel"
+                >
+                  ›
+                </button>
                 <button
                   type="button"
                   onClick={() => setNarrowLeftPanel((prev) => (prev === "faults" ? null : "faults"))}
@@ -1015,7 +1036,7 @@ export default function Home() {
 
           {!hideBackgroundControls && showBottomRail ? (
             <section
-              className={`crt-panel max-h-[35vh] min-h-12 overflow-y-auto border-t ${
+              className={`crt-panel max-h-[45vh] min-h-12 overflow-y-auto border-t ${
                 showRightInsightPanel ? "col-span-3" : showLeftFaultPanel ? "col-span-2" : "col-span-1"
               }`}
               style={{

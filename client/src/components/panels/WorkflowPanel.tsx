@@ -188,7 +188,7 @@ function FeedbackModal({
 }: {
   title: string;
   placeholder: string;
-  onConfirm: (text: string) => void;
+  onConfirm: (text: string) => void | Promise<void>;
   onCancel: () => void;
 }) {
   const [text, setText] = useState("");
@@ -219,7 +219,7 @@ function FeedbackModal({
             Cancel
           </button>
           <button
-            onClick={() => onConfirm(text.trim())}
+            onClick={() => void onConfirm(text.trim())}
             className="rounded-lg bg-brand-accent px-3 py-1.5 text-xs font-semibold text-black transition-colors hover:bg-brand-accent/90"
           >
             Confirm
@@ -361,6 +361,7 @@ export function WorkflowPanel() {
 
   const [skipModalOpen,    setSkipModalOpen]    = useState(false);
   const [problemModalOpen, setProblemModalOpen] = useState(false);
+  const [problemLoading, setProblemLoading] = useState(false);
   const [showCompletion,   setShowCompletion]   = useState(false);
   const [showFullInstruction, setShowFullInstruction] = useState(false);
   const [showAllWarnings, setShowAllWarnings] = useState(false);
@@ -509,9 +510,11 @@ export function WorkflowPanel() {
   );
 
   const handleProblemConfirm = useCallback(
-    (details: string) => {
+    async (details: string) => {
       if (!currentStep) return;
       setProblemModalOpen(false);
+      setProblemLoading(true);
+      await new Promise((resolve) => setTimeout(resolve, 5000));
       updateOutcome(currentStep.index, "fail");
       sendBridge("step_outcome", {
         step_index: currentStep.index,
@@ -519,6 +522,7 @@ export function WorkflowPanel() {
         details: details || "no details provided",
         session_id: sessionId,
       }).catch((e) => console.warn("[workflow] step_outcome fail send failed:", e));
+      setProblemLoading(false);
       // Don't advance — let technician review or the AI reassess.
     },
     [currentStep, sessionId, updateOutcome],
@@ -736,9 +740,10 @@ export function WorkflowPanel() {
                   <span className="h-4 w-px bg-brand-border" />
                   <button
                     onClick={() => setProblemModalOpen(true)}
+                    disabled={problemLoading}
                     className="btn-enterprise border-brand-warning/50 px-2.5 py-1.5 text-xs text-brand-warning hover:border-brand-warning/80 hover:bg-[#031014]"
                   >
-                    Problem
+                    {problemLoading ? "Loading..." : "Problem"}
                   </button>
                 </div>
                 <div className="flex justify-end">
