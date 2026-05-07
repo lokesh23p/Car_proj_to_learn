@@ -80,6 +80,21 @@ function lastAssistantMessageId(messages: ReturnType<typeof useSessionStore.getS
   return null;
 }
 
+function TypingIndicator() {
+  return (
+    <div className="flex gap-2.5 px-3 py-1">
+      <div className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-accent text-[10px] font-bold text-black">
+        AI
+      </div>
+      <div className="flex items-center gap-1 rounded-2xl rounded-bl-sm border border-brand-border bg-brand-surface/50 px-3.5 py-2.5">
+        <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-brand-muted [animation-delay:-0.3s]" />
+        <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-brand-muted [animation-delay:-0.15s]" />
+        <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-brand-muted" />
+      </div>
+    </div>
+  );
+}
+
 function AssistantInputStrip({
   input,
   onInputChange,
@@ -187,9 +202,11 @@ export function ChatPanel() {
   const [scanning, setScanning] = useState(false);
   const [scanStepIdx, setScanStepIdx] = useState(0);
   const [seenAssistantId, setSeenAssistantId] = useState(() => lastAssistantMessageId(messages));
+  const [isAwaitingReply, setIsAwaitingReply] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
   const previousSelectedPartUid = useRef<string | null>(null);
   const prevUxPhaseRef = useRef<UxPhase | null>(null);
+  const lastMessageCountRef = useRef(messages.length);
 
   const isConnected = connectionStatus === "connected";
   const selectedPart = selectedPartUid ? partRegistry.get(selectedPartUid) : null;
@@ -220,7 +237,7 @@ export function ChatPanel() {
     const el = listRef.current;
     if (!el) return;
     el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
-  }, [drawerOpen, messages]);
+  }, [drawerOpen, messages, isAwaitingReply]);
 
   useEffect(() => {
     if (!drawerOpen) return;
@@ -262,6 +279,18 @@ export function ChatPanel() {
     }
   }, [scanProgress, scanning]);
 
+  useEffect(() => {
+    if (messages.length > lastMessageCountRef.current) {
+      const last = messages[messages.length - 1];
+      if (last?.role === "assistant") setIsAwaitingReply(false);
+    }
+    lastMessageCountRef.current = messages.length;
+  }, [messages]);
+
+  useEffect(() => {
+    if (connectionStatus !== "connected") setIsAwaitingReply(false);
+  }, [connectionStatus]);
+
   const handleSend = useCallback(() => {
     const text = input.trim();
     if (!text || !isConnected) return;
@@ -274,6 +303,7 @@ export function ChatPanel() {
       text,
       timestamp: Date.now(),
     });
+    setIsAwaitingReply(true);
 
     sendBridge("user_message", {
       text,
@@ -419,7 +449,10 @@ export function ChatPanel() {
               <p className="text-sm">Scan the vehicle or ask a diagnostic question</p>
             </div>
           ) : (
-            messages.map((msg) => <ChatMessage key={msg.id} message={msg} />)
+            <>
+              {messages.map((msg) => <ChatMessage key={msg.id} message={msg} />)}
+              {isAwaitingReply && <TypingIndicator />}
+            </>
           )}
         </div>
 

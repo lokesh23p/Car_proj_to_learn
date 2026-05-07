@@ -361,7 +361,8 @@ export function WorkflowPanel() {
 
   const [skipModalOpen,    setSkipModalOpen]    = useState(false);
   const [problemModalOpen, setProblemModalOpen] = useState(false);
-  const [problemLoading, setProblemLoading] = useState(false);
+  const problemLoading    = useSessionStore((s) => s.awaitingReplan);
+  const setAwaitingReplan = useSessionStore((s) => s.setAwaitingReplan);
   const [showCompletion,   setShowCompletion]   = useState(false);
   const [showFullInstruction, setShowFullInstruction] = useState(false);
   const [showAllWarnings, setShowAllWarnings] = useState(false);
@@ -510,11 +511,10 @@ export function WorkflowPanel() {
   );
 
   const handleProblemConfirm = useCallback(
-    async (details: string) => {
+    (details: string) => {
       if (!currentStep) return;
       setProblemModalOpen(false);
-      setProblemLoading(true);
-      await new Promise((resolve) => setTimeout(resolve, 5000));
+      setAwaitingReplan(true);
       updateOutcome(currentStep.index, "fail");
       sendBridge("step_outcome", {
         step_index: currentStep.index,
@@ -522,10 +522,10 @@ export function WorkflowPanel() {
         details: details || "no details provided",
         session_id: sessionId,
       }).catch((e) => console.warn("[workflow] step_outcome fail send failed:", e));
-      setProblemLoading(false);
-      // Don't advance — let technician review or the AI reassess.
+      // Loader stays on until the backend's start_workflow message arrives and
+      // setWorkflow() clears awaitingReplan in the store.
     },
-    [currentStep, sessionId, updateOutcome],
+    [currentStep, sessionId, updateOutcome, setAwaitingReplan],
   );
 
   // ── render guard ─────────────────────────────────────────────
@@ -646,27 +646,41 @@ export function WorkflowPanel() {
               <p className="text-[10px] font-semibold tracking-[0.12em] text-brand-muted">WORKFLOW STEPS</p>
             </div>
             <div ref={stepListRef} className="min-h-0 flex-1 space-y-1 overflow-y-auto pr-1">
-              {steps.map((step, index) => (
-                <StepperItem
-                  key={step.index}
-                  step={step}
-                  activeStep={activeStep}
-                  isLastVisible={index === steps.length - 1}
-                />
-              ))}
+              {steps.map((step, index) =>
+                problemLoading && step.index > activeStep ? (
+                  <div key={step.index} className="h-7 animate-pulse rounded bg-brand-border/20" />
+                ) : (
+                  <StepperItem
+                    key={step.index}
+                    step={step}
+                    activeStep={activeStep}
+                    isLastVisible={index === steps.length - 1}
+                  />
+                )
+              )}
             </div>
           </div>
 
           {/* Current step detail (right column) */}
           {currentStep ? (
             <div
-              className="flex min-w-0 flex-1 flex-col overflow-hidden"
+              className="relative flex min-w-0 flex-1 flex-col overflow-hidden"
               style={{
                 backgroundColor: surfaceTokens.raised,
                 backgroundImage:
                   "linear-gradient(180deg, rgba(4,18,24,0.75) 0%, rgba(2,10,13,0.95) 100%)",
               }}
             >
+              {problemLoading && (
+                <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-[rgba(2,10,13,0.80)] backdrop-blur-sm">
+                  <svg className="h-5 w-5 animate-spin text-brand-warning" fill="none" viewBox="0 0 24 24">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4l3-3-3-3v4a8 8 0 00-8 8h4z" />
+                  </svg>
+                  <p className="text-xs font-semibold text-brand-warning">Replanning workflow…</p>
+                  <p className="text-[10px] text-brand-muted">Recalculating the repair path</p>
+                </div>
+              )}
               <div className="min-h-0 flex-1 space-y-2 overflow-hidden px-4 py-3">
                 {/* Instruction */}
                 <div>
@@ -724,8 +738,8 @@ export function WorkflowPanel() {
                 <div className="flex justify-start">
                   <button
                     onClick={handleBack}
-                    disabled={activeStep <= 1}
-                    className="btn-enterprise px-2.5 py-1.5 text-xs"
+                    disabled={activeStep <= 1 || problemLoading}
+                    className="btn-enterprise px-2.5 py-1.5 text-xs disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     ← Back
                   </button>
@@ -733,7 +747,8 @@ export function WorkflowPanel() {
                 <div className="flex items-center justify-center gap-2">
                   <button
                     onClick={() => setSkipModalOpen(true)}
-                    className="btn-enterprise px-2.5 py-1.5 text-xs"
+                    disabled={problemLoading}
+                    className="btn-enterprise px-2.5 py-1.5 text-xs disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     Skip
                   </button>
@@ -741,22 +756,24 @@ export function WorkflowPanel() {
                   <button
                     onClick={() => setProblemModalOpen(true)}
                     disabled={problemLoading}
-                    className="btn-enterprise border-brand-warning/50 px-2.5 py-1.5 text-xs text-brand-warning hover:border-brand-warning/80 hover:bg-[#031014]"
+                    className="btn-enterprise border-brand-warning/50 px-2.5 py-1.5 text-xs text-brand-warning hover:border-brand-warning/80 hover:bg-[#031014] disabled:opacity-40 disabled:cursor-not-allowed"
                   >
-                    {problemLoading ? "Loading..." : "Problem"}
+                    {problemLoading ? "Replanning…" : "Problem"}
                   </button>
                 </div>
                 <div className="flex justify-end">
                   <button
                     onClick={handleNext}
-                    disabled={!animSettled || blockedByCriticalAlert}
+                    disabled={!animSettled || blockedByCriticalAlert || problemLoading}
                     className="btn-primary flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
                     title={
-                      blockedByCriticalAlert
-                        ? "Resolve critical sensor alert before continuing"
-                        : animSettled
-                          ? undefined
-                          : "Waiting for 3D animation…"
+                      problemLoading
+                        ? "Waiting for replanned steps…"
+                        : blockedByCriticalAlert
+                          ? "Resolve critical sensor alert before continuing"
+                          : animSettled
+                            ? undefined
+                            : "Waiting for 3D animation…"
                     }
                   >
                     {isLastStep ? "Complete ✓" : "Next Step →"}

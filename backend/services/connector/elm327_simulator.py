@@ -508,7 +508,7 @@ class ELM327Simulator(ELM327Client):
         """Activate a named fault mode. Effects appear in ``read_live_pids``.
 
         Available faults:
-            ``overheat``  — coolant climbs 92 → 120 °C over 30 s
+            ``overheat``  — coolant climbs 92 → 120 °C over 5 s
             ``misfire``   — RPM jitter ±150, MAF intermittently drops 30 %
             ``lean``      — short-fuel-trim ramps to +25 % over 20 s
         """
@@ -544,8 +544,8 @@ class ELM327Simulator(ELM327Client):
 
         # ── fault overlays ────────────────────────────────────────────────
         if self._fault_mode == "overheat":
-            # Coolant climbs linearly 92 → 120 °C over 30 s
-            ramp = min(elapsed / 30.0, 1.0)
+            # Coolant climbs linearly 92 → 120 °C over 5 s (demo speed)
+            ramp = min(elapsed / 5.0, 1.0)
             values["COOLANT_TEMP"] += ramp * 28.0
             # RPM slightly unstable when overheating
             values["RPM"] += g(0.0, 20.0)

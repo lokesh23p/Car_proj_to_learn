@@ -318,6 +318,10 @@ class TroubleshootAgent(AgentInterface):
             )
 
         if not steps:
+            logger.warning(
+                "troubleshoot fallback triggered: llm_error=%r raw_len=%d issues=%s",
+                llm_error, len(raw_text), issues,
+            )
             steps = _synthesize_runtime_fallback(diagnosis, context, state=state)
             steps, issues = self._validate_and_enrich_runtime_steps(steps, profile_id)
 
@@ -1005,7 +1009,9 @@ class TroubleshootAgent(AgentInterface):
                 invalid = list(checked.get("invalid") or [])
                 if invalid:
                     issues.append(f"step {i}: unknown part_uids {', '.join(invalid)}")
-                part_uids = valid
+                # Keep original UIDs if none pass — queue_step_commands re-validates;
+                # dropping the step entirely causes unnecessary full-plan fallback.
+                part_uids = valid if valid else part_uids
             if not part_uids:
                 continue
 

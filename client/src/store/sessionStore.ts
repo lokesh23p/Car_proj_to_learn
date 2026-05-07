@@ -144,6 +144,8 @@ interface SessionState {
   workflowDiagnosisId: string | null;
   /** Technician acknowledged Step 0 safety when anomalies/critical telemetry were present. */
   workflowSafetyAcknowledged: boolean;
+  /** True from the moment a problem is reported until the backend's replanned steps arrive. */
+  awaitingReplan: boolean;
 
   setSessionId: (id: string) => void;
   setVin: (vin: string) => void;
@@ -203,6 +205,7 @@ interface SessionState {
   updateDiagnosisStatus: (id: string, status: DiagnosisStatus) => void;
   /** Pin which diagnosis triggered the active workflow. */
   setWorkflowDiagnosisId: (id: string | null) => void;
+  setAwaitingReplan: (value: boolean) => void;
   reset: () => void;
 }
 
@@ -246,6 +249,7 @@ export const useSessionStore = create<SessionState>((set) => ({
   workflowSequenceId: null,
   workflowDiagnosisId: null,
   workflowSafetyAcknowledged: false,
+  awaitingReplan: false,
 
   setSessionId: (id) => set({ sessionId: id }),
   setVin: (vin) => set({ vin }),
@@ -347,6 +351,7 @@ export const useSessionStore = create<SessionState>((set) => ({
       isWorkflowActive: steps.length > 0,
       workflowSequenceId: sequenceId,
       workflowSafetyAcknowledged: false,
+      awaitingReplan: false,
     }),
 
   advanceStep: () =>
@@ -377,6 +382,7 @@ export const useSessionStore = create<SessionState>((set) => ({
       workflowSequenceId: null,
       workflowDiagnosisId: null,
       workflowSafetyAcknowledged: false,
+      awaitingReplan: false,
     }),
 
   acknowledgeWorkflowSafety: () => set({ workflowSafetyAcknowledged: true }),
@@ -389,6 +395,7 @@ export const useSessionStore = create<SessionState>((set) => ({
     })),
 
   setWorkflowDiagnosisId: (id) => set({ workflowDiagnosisId: id }),
+  setAwaitingReplan: (value) => set({ awaitingReplan: value }),
 
   reset: () =>
     set({
@@ -414,6 +421,7 @@ export const useSessionStore = create<SessionState>((set) => ({
       workflowSequenceId: null,
       workflowDiagnosisId: null,
       workflowSafetyAcknowledged: false,
+      awaitingReplan: false,
       bootWebSocketFailed: false,
       bootDegradedWarning: null,
       bridgeHasEverConnected: false,

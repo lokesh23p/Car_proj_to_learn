@@ -231,15 +231,19 @@ function DiagnosisCard({
   onDisagree: () => void;
   onRequestAssistantOpen?: () => void;
 }) {
-  const sessionId = useSessionStore((s) => s.sessionId);
+  const sessionId        = useSessionStore((s) => s.sessionId);
+  const setAwaitingReplan = useSessionStore((s) => s.setAwaitingReplan);
 
   const sev = deriveSeverity(diagnosis);
   const status: DiagnosisStatus = diagnosis.status ?? "active";
   const severity = diagnosisSeverityDisplay(sev);
   const [evidenceExpanded, setEvidenceExpanded] = useState(false);
+  const [starting, setStarting] = useState(false);
   const visibleEvidence = visibleDiagnosisEvidence(diagnosis.evidence, evidenceExpanded);
 
   const handleStartRepair = (overridePartUid?: string) => {
+    setStarting(true);
+    setAwaitingReplan(true);
     sendBridge("start_repair_workflow", {
       diagnosis_id: diagnosis.id,
       session_id: sessionId,
@@ -249,9 +253,15 @@ function DiagnosisCard({
         const result = resp.result;
         if (result?.method === "start_repair_workflow" && result.started !== true) {
           console.warn("[diagnosis] repair workflow did not start:", result);
+          setStarting(false);
+          setAwaitingReplan(false);
         }
       })
-      .catch((err) => console.warn("[diagnosis] start repair failed:", err));
+      .catch((err) => {
+        console.warn("[diagnosis] start repair failed:", err);
+        setStarting(false);
+        setAwaitingReplan(false);
+      });
   };
 
   const handleMoreInfo = () => {
@@ -359,9 +369,20 @@ function DiagnosisCard({
         <div className="mt-3.5 space-y-2">
           <button
             onClick={() => handleStartRepair()}
-            className="btn-primary w-full px-3 py-2.5 text-sm font-semibold"
+            disabled={starting}
+            className="btn-primary w-full px-3 py-2.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-60"
           >
-            Start Repair
+            {starting ? (
+              <span className="flex items-center justify-center gap-2">
+                <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">
+                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
+                </svg>
+                Generating Repair Plan…
+              </span>
+            ) : (
+              "Start Repair"
+            )}
           </button>
           <div className="flex justify-end gap-3">
             <button
