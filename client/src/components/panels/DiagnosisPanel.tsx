@@ -89,7 +89,7 @@ function PartChips({ diagnosis }: { diagnosis: Diagnosis }) {
                 focusPart(uid, 1.2);
               }}
               title={uid}
-              className="rounded-full border px-2.5 py-1 text-[11px] font-medium text-brand-text shadow-sm transition-colors hover:border-brand-accent/50 hover:text-brand-accent"
+              className="diagnosis-chip rounded-full border px-2.5 py-1 text-[11px] font-medium text-brand-text shadow-sm transition-colors hover:border-brand-accent/50 hover:text-brand-accent"
               style={{
                 backgroundColor: surfaceTokens.elevated,
                 borderColor: surfaceTokens.overlay,
@@ -141,7 +141,7 @@ function EvidenceChip({ evidence }: { evidence: DiagnosisEvidenceView }) {
 
   if (evidence.type === "sensor") {
     return (
-      <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-brand-border bg-brand-surface/70 px-2.5 py-1 text-[11px] text-brand-text">
+      <span className="diagnosis-chip inline-flex max-w-full items-center gap-1.5 rounded-full border border-brand-border bg-brand-surface/70 px-2.5 py-1 text-[11px] text-brand-text">
         <span className="text-brand-accent" aria-hidden="true">⚡</span>
         <span className="truncate font-mono">{evidence.text}</span>
       </span>
@@ -149,7 +149,7 @@ function EvidenceChip({ evidence }: { evidence: DiagnosisEvidenceView }) {
   }
 
   return (
-    <span className="inline-flex max-w-full rounded-full border border-brand-border/70 bg-brand-black/40 px-2.5 py-1 text-[11px] italic text-brand-muted">
+    <span className="diagnosis-chip inline-flex max-w-full rounded-full border border-brand-border/70 bg-brand-black/40 px-2.5 py-1 text-[11px] italic text-brand-muted">
       {evidence.text}
     </span>
   );
@@ -201,7 +201,7 @@ function RejectedAlternatives({
               <button
                 key={i}
                 onClick={() => uid && onStartRepair(uid)}
-                className="flex items-center gap-1.5 rounded-full border border-brand-border bg-brand-surface px-2.5 py-1 text-[11px] text-brand-text transition-colors hover:border-brand-warning/50 hover:bg-[#031014] hover:text-brand-warning"
+                className="diagnosis-chip flex items-center gap-1.5 rounded-full border border-brand-border bg-brand-surface px-2.5 py-1 text-[11px] text-brand-text transition-colors hover:border-brand-warning/50 hover:bg-[#031014] hover:text-brand-warning"
               >
                 {label}
                 {conf && <span className="text-brand-muted">{conf}</span>}
@@ -280,7 +280,7 @@ function DiagnosisCard({
 
   return (
     <div
-      className={`enterprise-card rounded-xl border p-4 transition-opacity ${borderClass}`}
+      className={`enterprise-card diagnosis-card rounded-xl border p-4 transition-opacity ${borderClass}`}
       style={{ backgroundColor: surfaceTokens.raised }}
     >
       {/* Title row */}
@@ -347,7 +347,7 @@ function DiagnosisCard({
 
       {/* Recommended action */}
       {diagnosis.recommendedAction && (
-        <div className="mt-3 border-t border-brand-border pt-3">
+        <div className="diagnosis-separator mt-3 border-t border-brand-border pt-3">
           <p className="text-[10px] font-semibold uppercase tracking-wide text-brand-muted">Recommended action</p>
           <p className="mt-1 text-xs font-normal leading-relaxed text-brand-text">{diagnosis.recommendedAction}</p>
         </div>
@@ -423,7 +423,7 @@ export function DiagnosisPanel({
 
   return (
     <>
-      <div className="flex h-full min-h-0 flex-col bg-brand-black">
+      <div className="diagnosis-panel-shell flex h-full min-h-0 flex-col bg-brand-black">
         {showHeader && (
           <div className="flex items-center justify-between border-b border-brand-border px-4 py-3">
             <div className="flex items-center gap-2">
