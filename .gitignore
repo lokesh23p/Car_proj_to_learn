@@ -138,3 +138,6 @@ tools/
 .tmp/
 docs/
 /.claude/worktrees
+
+# ── ELM327Simulator ───────────────────────────────────────────────
+ELM327Simulator/

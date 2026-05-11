@@ -32,22 +32,234 @@ avds-platform/
 See `CLAUDE.md` for the full architecture and build phases, and
 `BRIDGE_CONTRACT.md` for WebSocket message schemas.
 
-## Quick Start
+---
+
+## Prerequisites
+
+| Tool | Minimum version | Notes |
+|------|----------------|-------|
+| Python | 3.11+ | `python --version` |
+| Node.js | 18+ | `node --version` |
+| npm | 9+ | bundled with Node |
+| Docker Desktop | latest | for Ollama, Qdrant, Postgres/AGE, NATS |
+
+---
+
+## Quick Start (if you have `make`)
 
 ```bash
-cp .env.example .env       # then fill in secrets
+cp .env.example .env       # fill in secrets
 make setup                 # install backend + client deps
-make docker-up             # start Ollama, Qdrant, Postgres+AGE, NATS
+make docker-up             # start all Docker services
 make dev-backend           # terminal 1
 make dev-client            # terminal 2
 ```
 
-## Testing
+```bash
+make test                  # run all tests
+make lint                  # run all linters
+```
+
+---
+
+## Manual Setup (no `make` required)
+
+Use this path if you are on Windows without `make`, or prefer explicit commands.
+All commands are run from the **repo root** (`avds-platform/`) unless noted.
+
+### Step 1 — Copy environment file
+
+**Windows (PowerShell)**
+```powershell
+Copy-Item .env.example .env
+```
+
+**macOS / Linux**
+```bash
+cp .env.example .env
+```
+
+Open `.env` and fill in your secrets (API keys, DB passwords, etc.).
+
+---
+
+### Step 2 — Start Docker services
+
+Ollama, Qdrant, PostgreSQL+AGE, and NATS all run in Docker.
 
 ```bash
-make test                  # backend + client
-make lint
+docker compose up -d
 ```
+
+To stop them later:
+
+```bash
+docker compose down
+```
+
+---
+
+### Step 3 — Set up the Python backend
+
+#### 3a. Create a virtual environment
+
+**Windows (PowerShell)**
+```powershell
+python -m venv backend\.venv
+```
+
+**macOS / Linux**
+```bash
+python3 -m venv backend/.venv
+```
+
+#### 3b. Activate the virtual environment
+
+**Windows (PowerShell)**
+```powershell
+backend\.venv\Scripts\Activate.ps1
+```
+
+> If you get an execution-policy error, run:
+> `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`
+
+**Windows (Command Prompt)**
+```cmd
+backend\.venv\Scripts\activate.bat
+```
+
+**macOS / Linux**
+```bash
+source backend/.venv/bin/activate
+```
+
+Your prompt should now show `(.venv)`.
+
+#### 3c. Install backend dependencies
+
+```bash
+pip install --upgrade pip
+pip install -e "backend/.[dev]"
+```
+
+#### 3d. Remove GPL transitive dependencies (required)
+
+FlagEmbedding pulls in `ir_datasets` and related packages that carry GPL-2.0
+licenses. These are not needed at runtime and must be removed to keep the stack
+MIT/Apache/BSD only.
+
+```bash
+pip uninstall -y ir_datasets warc3-wet warc3-wet-clueweb09 trec-car-tools unlzw3 zlib-state inscriptis
+```
+
+> Re-run this command any time you upgrade backend dependencies.
+
+---
+
+### Step 4 — Set up the frontend client
+
+```bash
+cd client
+npm install
+cd ..
+```
+
+---
+
+### Step 5 — Initialise the knowledge graph (first run only)
+
+With the virtual environment still active and Docker services running:
+
+**Windows (PowerShell)**
+```powershell
+backend\.venv\Scripts\python.exe -m backend.scripts.init_knowledge_graph
+```
+
+**macOS / Linux**
+```bash
+python -m backend.scripts.init_knowledge_graph
+```
+
+This creates the three Apache AGE graphs, seeds DTC/Component data, and builds indexes.
+
+---
+
+### Step 6 — Run the application
+
+Open **two separate terminals** and activate the virtual environment in the backend terminal.
+
+**Terminal 1 — Backend (FastAPI + LangGraph)**
+
+*Windows (PowerShell)*
+```powershell
+backend\.venv\Scripts\uvicorn.exe backend.main:app --host 0.0.0.0 --port 8765 --reload --reload-dir backend
+```
+
+*macOS / Linux*
+```bash
+uvicorn backend.main:app --host 0.0.0.0 --port 8765 --reload --reload-dir backend
+```
+
+The API and WebSocket server will be available at `http://localhost:8765`.
+
+**Terminal 2 — Frontend (Next.js)**
+
+```bash
+cd client
+npm run dev
+```
+
+The UI will be available at `http://localhost:3000`.
+
+---
+
+## Testing
+
+### Backend tests
+
+**Windows (PowerShell)**
+```powershell
+backend\.venv\Scripts\pytest.exe -v --rootdir=backend backend/tests
+```
+
+**macOS / Linux**
+```bash
+pytest -v --rootdir=backend backend/tests
+```
+
+### Frontend tests
+
+```bash
+cd client
+npm run test
+```
+
+---
+
+## Linting
+
+### Backend
+
+**Windows (PowerShell)**
+```powershell
+backend\.venv\Scripts\ruff.exe check backend
+backend\.venv\Scripts\mypy.exe backend
+```
+
+**macOS / Linux**
+```bash
+ruff check backend
+mypy backend
+```
+
+### Frontend
+
+```bash
+cd client
+npm run lint
+```
+
+---
 
 ## License
 
