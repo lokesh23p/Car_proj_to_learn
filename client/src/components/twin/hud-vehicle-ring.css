@@ -1,0 +1,441 @@
+/* T8 HUD Ring — wraps the 3D vehicle canvas */
+.hud-ring-layout {
+  display: flex;
+  height: 100%;
+  width: 100%;
+  min-height: 0;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  /* Size the ring from this panel (not raw vh), so the HUD isn’t taller than the twin column */
+  container-type: size;
+  container-name: twin-hud;
+}
+
+/* Larger ring: uses more of the twin viewport (override with --hud-size on a parent) */
+.hud-ring {
+  position: relative;
+  /* Fallback: vh is full screen; twin column is shorter (header + bottom rail), so keep vh conservative */
+  width: var(--hud-size, min(820px, min(94vw, 72vh)));
+  height: var(--hud-size, min(820px, min(94vw, 72vh)));
+  max-width: 100%;
+  max-height: 100%;
+  flex-shrink: 0;
+  aspect-ratio: 1;
+}
+
+@supports (width: 1cqmin) {
+  .hud-ring {
+    /* Largest square that fits the actual twin panel — balances top/bottom and avoids bottom clip */
+    width: var(--hud-size, min(820px, min(94vw, 100cqmin)));
+    height: auto;
+  }
+}
+
+.hud-ring__svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+/* Clock + SYS sit above quick-action buttons (same typography as former SVG text). */
+.hud-ring__chrome-overlays {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  font-family: var(--t8-font-mono, "Share Tech Mono", monospace);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  color: rgba(0, 229, 255, 0.5);
+}
+
+.hud-ring__chrome-overlays * {
+  pointer-events: none;
+}
+
+.hud-ring__chrome-overlays__clock {
+  position: absolute;
+  top: 11%;
+  left: 3.5%;
+  white-space: nowrap;
+}
+
+.hud-ring__chrome-overlays__sys {
+  position: absolute;
+  top: 11%;
+  right: 20%;
+  max-width: min(42%, 11rem);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.hud-ring__model {
+  position: absolute;
+  top: 13%;
+  left: 13%;
+  right: 13%;
+  bottom: 13%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(0, 10, 20, 0.92) 55%,
+    rgba(0, 229, 255, 0.05) 100%
+  );
+  border-radius: 50%;
+  overflow: hidden;
+  z-index: 1;
+}
+
+.hud-ring__model-inner {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  border-radius: 50%;
+  overflow: hidden;
+}
+
+.hud-ring__model-inner--float {
+  animation: hud-model-float 4.2s ease-in-out infinite;
+}
+
+@keyframes hud-model-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+.hud-ring__model::after {
+  display: none;
+}
+
+.hud-ring__tags {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+}
+
+/* Side telemetry / repair rails — sit slightly inside the ring so they don’t sit on the orange tick band. */
+.hud-tag.h.hud-tag--side {
+  top: 50%;
+  transform: translateY(-50%);
+  left: max(14px, 5.5cqmin);
+  max-width: min(130px, 34cqw);
+  white-space: normal;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.hud-tag.h.right.hud-tag--side {
+  left: auto;
+  right: max(14px, 5.5cqmin);
+  text-align: right;
+}
+
+.hud-tag--side::before {
+  display: none;
+}
+
+.hud-tag__metric {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hud-tag__metric-card {
+  padding: 4px 6px;
+  border: 1px solid rgba(0, 229, 255, 0.28);
+  border-radius: 3px;
+  background: rgba(0, 9, 22, 0.68);
+  backdrop-filter: blur(3px);
+}
+
+.hud-tag__metric--right {
+  text-align: right;
+  align-items: flex-end;
+}
+
+.hud-tag__metric--center {
+  text-align: center;
+  align-items: center;
+}
+
+.hud-tag__metric-label {
+  font-size: 9px;
+  opacity: 0.85;
+}
+
+.hud-tag__metric-value {
+  color: #00e5ff;
+  font-size: 11px;
+  line-height: 1.15;
+}
+
+.hud-tag__metric-sub {
+  margin-top: 2px;
+  font-size: 7px;
+  opacity: 0.7;
+}
+
+.hud-tag {
+  position: absolute;
+  font-family: var(--t8-font-mono, "Share Tech Mono", monospace);
+  font-size: 9px;
+  letter-spacing: 1.5px;
+  color: var(--hud-cyan, #00e5ff);
+  opacity: 0.85;
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.hud-tag::before {
+  content: "";
+  flex-shrink: 0;
+  background: var(--hud-cyan, #00e5ff);
+  box-shadow: 0 0 4px var(--hud-cyan-glow, rgba(0, 229, 255, 0.45));
+  opacity: 0.6;
+}
+
+.hud-tag.h::before {
+  width: 24px;
+  height: 1px;
+}
+
+.hud-tag.right {
+  flex-direction: row-reverse;
+}
+
+.hud-tag.right::before {
+  order: -1;
+}
+
+.hud-tag.v {
+  flex-direction: column;
+}
+
+.hud-tag.v::before {
+  width: 1px;
+  height: 18px;
+}
+
+.hud-tag.v.bottom {
+  flex-direction: column-reverse;
+}
+
+.hud-tag--note {
+  white-space: normal;
+  max-width: min(280px, 52cqw);
+  text-align: center;
+  line-height: 1.25;
+  font-size: 8px;
+  letter-spacing: 0.06em;
+  opacity: 0.92;
+}
+
+.hud-tag--note span {
+  display: block;
+}
+
+.hud-tag--note .hud-tag__value-strong {
+  color: #ffb380;
+  font-size: 10px;
+  font-weight: 700;
+  margin-top: 2px;
+}
+
+/* Repair step copy: lifted above Z/EXP/LIVE stack, glass panel, clamped lines. */
+.hud-tag.v.bottom.hud-tag--repair-ribbon {
+  bottom: min(31cqh, 8.5rem);
+  max-width: min(300px, 48cqw);
+  padding: 6px 12px;
+  background: rgba(0, 8, 22, 0.78);
+  border: 1px solid rgba(255, 109, 0, 0.28);
+  border-radius: 4px;
+  backdrop-filter: blur(8px);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+}
+
+.hud-tag__repair-instruction {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: #ffb380;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: 0.04em;
+}
+
+/* Annulus quick controls — pointer-events only on buttons */
+.hud-ring__quick-actions {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.hud-ring__quick-actions > * {
+  pointer-events: auto;
+}
+
+.hud-ring__action {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.25rem;
+  min-height: 1.85rem;
+  padding: 0.15rem 0.4rem;
+  font-family: var(--t8-font-mono, "Share Tech Mono", monospace);
+  font-size: 8px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--hud-cyan, #00e5ff);
+  background: rgba(0, 8, 24, 0.78);
+  border: 1px solid rgba(0, 229, 255, 0.42);
+  border-radius: 2px;
+  box-shadow: 0 0 10px rgba(0, 229, 255, 0.1);
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease;
+}
+
+.hud-ring__action:hover {
+  border-color: rgba(0, 229, 255, 0.85);
+  background: rgba(0, 22, 38, 0.9);
+}
+
+.hud-ring__action:focus-visible {
+  outline: 2px solid rgba(0, 229, 255, 0.55);
+  outline-offset: 2px;
+}
+
+.hud-ring__action--active {
+  border-color: rgba(255, 109, 0, 0.55);
+  color: #ffb380;
+}
+
+.hud-ring__action:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+/* Vertical stacks at lower quadrant — LEFT / Z± / EXP± (clear of SVG T8 badge and bottom bar). */
+.hud-ring__control-column {
+  position: absolute;
+  bottom: 17.5%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  z-index: 1;
+}
+
+.hud-ring__control-column--left {
+  left: 7.5%;
+}
+
+.hud-ring__control-column--right {
+  right: 7.5%;
+}
+
+.hud-ring__action--stacked {
+  position: static;
+  min-width: 2.6rem;
+  padding: 0.12rem 0.35rem;
+  font-size: 7px;
+  letter-spacing: 0.06em;
+}
+
+/* LIVE / NXT — docked on the inner rim below explode controls */
+.hud-ring__quick-actions__bottom {
+  position: absolute;
+  bottom: 5.5%;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  max-width: min(240px, 58cqw);
+  padding: 5px 10px;
+  border-radius: 4px;
+  background: rgba(0, 10, 22, 0.62);
+  border: 1px solid rgba(0, 229, 255, 0.2);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 2px 16px rgba(0, 0, 0, 0.35);
+  z-index: 2;
+}
+
+.hud-ring__action--bottom-bar {
+  position: static;
+}
+
+@keyframes hud-spin-cw {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes hud-spin-ccw {
+  to {
+    transform: rotate(-360deg);
+  }
+}
+
+@keyframes hud-pulse {
+  0%,
+  100% {
+    opacity: 0.9;
+  }
+  50% {
+    opacity: 0.2;
+  }
+}
+
+@keyframes hud-scan-h {
+  0% {
+    left: -100%;
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.8;
+  }
+  80% {
+    opacity: 0.8;
+  }
+  100% {
+    left: 100%;
+    opacity: 0;
+  }
+}
+
+.hud-ring__svg .layer-ticks {
+  animation: hud-spin-cw 22s linear infinite;
+  transform-origin: 50% 50%;
+}
+
+.hud-ring__svg .layer-dashes {
+  animation: hud-spin-ccw 14s linear infinite;
+  transform-origin: 50% 50%;
+}
+
+.hud-ring__svg .layer-glow {
+  animation: hud-pulse 3s ease-in-out infinite;
+}

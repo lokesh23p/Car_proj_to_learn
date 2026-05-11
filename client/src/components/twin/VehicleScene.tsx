@@ -16,6 +16,7 @@ import { ExplodedView } from "./ExplodedView";
 import { PartHighlighter } from "./PartHighlighter";
 import { PartTooltip } from "./PartTooltip";
 import { ScanPlane } from "./ScanPlane";
+import { HudVehicleRing } from "./HudVehicleRing";
 import { VehicleModel } from "./VehicleModel";
 import { XRayController } from "./XRayController";
 import { XRAY_BODY_ZONE } from "./partMeshes";
@@ -121,6 +122,9 @@ export function VehicleScene() {
       nextExplodeStep: () => useSceneStore.getState().nextExplodeStep(),
       prevExplodeStep: () => useSceneStore.getState().prevExplodeStep(),
       resetExplode: () => useSceneStore.getState().resetExplode(),
+      requestCameraDolly: (d: number) => useSceneStore.getState().requestCameraDolly(d),
+      requestCameraRotateAzimuth: (d: number) =>
+        useSceneStore.getState().requestCameraRotateAzimuth(d),
     };
   }, []);
 
@@ -170,22 +174,23 @@ export function VehicleScene() {
   );
 
   return (
-    <Canvas
-      className="h-full w-full"
-      style={{ backgroundColor: surfaceTokens.base }}
-      shadows
-      dpr={[1, 2]}
-      camera={{ position: [...INITIAL_CAMERA_POS], fov: 50 }}
-      gl={{
-        antialias: true,
-        preserveDrawingBuffer: false,
-        alpha: false,
-        shadowMapType: THREE.PCFSoftShadowMap,
-      }}
-      onCreated={({ gl }) => {
-        gl.setClearColor(surfaceTokens.base, 1);
-      }}
-    >
+    <HudVehicleRing>
+      <Canvas
+        className="h-full w-full"
+        style={{ backgroundColor: surfaceTokens.base }}
+        shadows
+        dpr={[1, 2]}
+        camera={{ position: [...INITIAL_CAMERA_POS], fov: 52 }}
+        gl={{
+          antialias: true,
+          preserveDrawingBuffer: false,
+          alpha: false,
+        }}
+        onCreated={({ gl }) => {
+          gl.setClearColor(surfaceTokens.base, 1);
+          gl.shadowMap.type = THREE.PCFSoftShadowMap;
+        }}
+      >
       <CommandConsumer />
       <PartHighlighter />
       <XRayController />
@@ -274,6 +279,7 @@ export function VehicleScene() {
       {/* <ScanPlane /> */}
 
       {/* {isDev && <Stats />} */}
-    </Canvas>
+      </Canvas>
+    </HudVehicleRing>
   );
 }

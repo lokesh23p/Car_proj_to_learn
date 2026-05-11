@@ -7,6 +7,7 @@ import { useSceneStore } from "@/store/sceneStore";
 import { sendBridge } from "@/hooks/useBridge";
 import { statusTokens, surfaceTokens } from "@/styles/tokens";
 import { shouldBlockWorkflowNext } from "@/components/alerts/criticalAlertMetrics";
+import { executeRepairTwinAdvancePass } from "@/lib/repairTwinAdvancePass";
 
 function hasMotion(step: RepairStep): boolean {
   return Array.isArray(step.motion) && step.motion.length > 0;
@@ -454,29 +455,10 @@ export function WorkflowPanel() {
   // ── step controls ────────────────────────────────────────────
 
   const handleNext = useCallback(() => {
-    if (blockedByCriticalAlert) return;
-    if (!currentStep) return;
-    updateOutcome(currentStep.index, "pass");
-    sendBridge("step_outcome", {
-      step_index: currentStep.index,
-      outcome: "pass",
-      session_id: sessionId,
-    }).catch((e) => console.warn("[workflow] step_outcome send failed:", e));
-
-    if (isLastStep) {
-      handleComplete();
-    } else {
-      advanceStep();
-    }
-  }, [
-    currentStep,
-    blockedByCriticalAlert,
-    isLastStep,
-    sessionId,
-    updateOutcome,
-    advanceStep,
-    handleComplete,
-  ]);
+    const r = executeRepairTwinAdvancePass();
+    if (!r.ok) return;
+    if (r.completed) setShowCompletion(true);
+  }, []);
 
   const handleBack = useCallback(() => {
     retreatStep();

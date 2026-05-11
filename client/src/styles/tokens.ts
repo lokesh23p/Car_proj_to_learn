@@ -1,17 +1,18 @@
 export const surfaceTokens = {
   base: "#000000",
-  raised: "#020A0D",
-  elevated: "#0F4550",
-  overlay: "#041218",
-  floating: "#2A6A75",
+  raised: "#04131B",
+  elevated: "#0E3B4B",
+  overlay: "#031018",
+  floating: "#1D5E74",
 } as const;
 
 // Status colors are reserved for semantic state only, not decoration.
+/** Tecnod8 HUD semantic palette (--t8-cyan / --t8-orange / --t8-red) */
 export const statusTokens = {
   ok: "#00E5FF",
-  warning: "#00B4CC",
-  critical: "#80F2FF",
-  info: "#00B4CC",
+  warning: "#FF6D00",
+  critical: "#FF1744",
+  info: "#00E5FF",
 } as const;
 
 export const colorTokens = {

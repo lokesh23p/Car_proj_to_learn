@@ -14,8 +14,8 @@ import {
 } from "./idleAutoRotate";
 
 /** Initial overview camera pose — must match the Canvas `camera` prop. */
-export const INITIAL_CAMERA_POS: readonly [number, number, number] = [5, 3.5, 6];
-export const INITIAL_LOOK_AT: readonly [number, number, number] = [0, 1, 0];
+export const INITIAL_CAMERA_POS: readonly [number, number, number] = [5.85, 3.25, 6.95];
+export const INITIAL_LOOK_AT: readonly [number, number, number] = [0, 0.82, 0];
 
 const _initCam  = new Vector3(...INITIAL_CAMERA_POS);
 const _initLook = new Vector3(...INITIAL_LOOK_AT);
@@ -42,6 +42,10 @@ export function CameraController() {
 
   const focusTarget = useSceneStore((s) => s.focusTarget);
   const cameraResetNonce = useSceneStore((s) => s.cameraResetNonce);
+  const cameraDollyNonce = useSceneStore((s) => s.cameraDollyNonce);
+  const lastCameraDollyDistance = useSceneStore((s) => s.lastCameraDollyDistance);
+  const cameraRotateNonce = useSceneStore((s) => s.cameraRotateNonce);
+  const lastCameraRotateAzimuth = useSceneStore((s) => s.lastCameraRotateAzimuth);
   const isWorkflowActive = useSessionStore((s) => s.isWorkflowActive);
 
   useFrame(() => {
@@ -98,6 +102,17 @@ export function CameraController() {
       true,
     );
   }, [cameraResetNonce]);
+
+  // ── HUD / UI dolly zoom ─────────────────────────────────────────
+  useEffect(() => {
+    if (cameraDollyNonce === 0) return;
+    controlsRef.current?.dolly(lastCameraDollyDistance, true);
+  }, [cameraDollyNonce, lastCameraDollyDistance]);
+
+  useEffect(() => {
+    if (cameraRotateNonce === 0) return;
+    controlsRef.current?.rotate(lastCameraRotateAzimuth, 0, true);
+  }, [cameraRotateNonce, lastCameraRotateAzimuth]);
 
   // ── double-click reset (DOM-level, not R3F event) ────────────────
   useEffect(() => {
