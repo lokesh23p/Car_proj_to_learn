@@ -88,6 +88,12 @@ interface SceneState {
   focusTarget: FocusTarget | null;
   /** Bumped every time `resetCamera` is called — CameraController watches this. */
   cameraResetNonce: number;
+  /** Bumped when HUD (or other UI) requests dolly zoom; `lastCameraDollyDistance` is the delta for that step. */
+  cameraDollyNonce: number;
+  lastCameraDollyDistance: number;
+  /** Horizontal orbit nudge (radians); `CameraController` applies `rotate(delta, 0, true)`. */
+  cameraRotateNonce: number;
+  lastCameraRotateAzimuth: number;
   explodedStep: number | null;
   activeSequenceId: string | null;
   commandQueue: SceneCommand[];
@@ -126,6 +132,10 @@ interface SceneState {
   /** Convenience: produces a fresh FocusTarget so listeners always re-fire. */
   focusPart: (uid: string, zoomLevel?: number, animate?: boolean) => void;
   resetCamera: () => void;
+  /** Positive = zoom in (dolly toward target), negative = zoom out. Uses camera-controls `dolly` distance. */
+  requestCameraDolly: (distance: number) => void;
+  /** Positive = orbit right; negative = orbit left. Applied as `rotate(delta, 0, true)` on `CameraControls`. */
+  requestCameraRotateAzimuth: (deltaRadians: number) => void;
   setActiveSequence: (sequenceId: string | null) => void;
   setExplodedStep: (step: number | null, sequenceId?: string) => void;
   nextExplodeStep: () => void;
@@ -144,6 +154,10 @@ export const useSceneStore = create<SceneState>((set, get) => ({
   xrayMode: true,
   focusTarget: null,
   cameraResetNonce: 0,
+  cameraDollyNonce: 0,
+  lastCameraDollyDistance: 0,
+  cameraRotateNonce: 0,
+  lastCameraRotateAzimuth: 0,
   explodedStep: null,
   activeSequenceId: null,
   commandQueue: [],
@@ -210,6 +224,18 @@ export const useSceneStore = create<SceneState>((set, get) => ({
 
   resetCamera: () => set((s) => ({ cameraResetNonce: s.cameraResetNonce + 1, focusTarget: null })),
 
+  requestCameraDolly: (distance) =>
+    set((s) => ({
+      cameraDollyNonce: s.cameraDollyNonce + 1,
+      lastCameraDollyDistance: distance,
+    })),
+
+  requestCameraRotateAzimuth: (deltaRadians) =>
+    set((s) => ({
+      cameraRotateNonce: s.cameraRotateNonce + 1,
+      lastCameraRotateAzimuth: deltaRadians,
+    })),
+
   setActiveSequence: (sequenceId) => set({ activeSequenceId: sequenceId }),
 
   setExplodedStep: (step, sequenceId) =>
@@ -241,6 +267,10 @@ export const useSceneStore = create<SceneState>((set, get) => ({
       xrayMode: true,
       focusTarget: null,
       cameraResetNonce: 0,
+      cameraDollyNonce: 0,
+      lastCameraDollyDistance: 0,
+      cameraRotateNonce: 0,
+      lastCameraRotateAzimuth: 0,
       explodedStep: null,
       activeSequenceId: null,
       commandQueue: [],

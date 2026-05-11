@@ -7,16 +7,19 @@ export default {
       colors: {
         brand: {
           black:    "#000000",
-          surface:  "#020A0D",
-          border:   "#0F4550",
-          text:     "#D6F4FA",
-          muted:    "#7FAAB5",
+          surface:  "#04131B",
+          border:   "#0E3B4B",
+          text:     "#9AEAF8",
+          muted:    "#5FA4B8",
+          /** Aligns with Tecnod8 HUD --t8-cyan */
           accent:   "#00E5FF",
-          warning:  "#00B4CC",
-          critical: "#80F2FF",
-          lime:     "#00E5FF",
-          gold:     "#00B4CC",
-          tomato:   "#80F2FF",
+          /** Tecnod8 accent orange --t8-orange */
+          orange:   "#FF6D00",
+          warning:  "#FF6D00",
+          critical: "#FF1744",
+          lime:     "#00FF88",
+          gold:     "#FF6D00",
+          tomato:   "#FF1744",
         },
       },
     },

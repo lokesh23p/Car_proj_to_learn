@@ -1080,7 +1080,7 @@ export default function Home() {
                 </button>
               </div>
               <span id="narrow-left-panel-title" className="sr-only">
-                {narrowLeftPanel === "repair" ? "Repair workflow" : "Fault codes"}
+                Fault codes
               </span>
               <div className="min-h-0 flex-1 overflow-y-auto p-3">
                 <div className="autodiag-panel-fill">

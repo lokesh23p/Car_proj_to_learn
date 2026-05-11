@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
 
 import { useSceneStore, type PartEntry } from "@/store/sceneStore";
 
 import { patchXrayBodyPointerRaycasts } from "./partMeshes";
+import { fitVehicleInViewportRing } from "./vehicleFitInRing";
 
 interface VehicleModelProps {
   url: string;
@@ -89,8 +90,15 @@ function buildPartRegistry(root: THREE.Object3D): Map<string, PartEntry> {
 export function VehicleModel({ url }: VehicleModelProps) {
   const { scene } = useGLTF(url);
   const setPartRegistry = useSceneStore((s) => s.setPartRegistry);
+  const fitGroupRef = useRef<THREE.Group>(null);
 
   const registry = useMemo(() => buildPartRegistry(scene), [scene]);
+
+  useLayoutEffect(() => {
+    const g = fitGroupRef.current;
+    if (!g) return;
+    fitVehicleInViewportRing(g, scene);
+  }, [scene]);
 
   useEffect(() => {
     setPartRegistry(registry);
@@ -105,7 +113,9 @@ export function VehicleModel({ url }: VehicleModelProps) {
 
   return (
     <group rotation={[0, Math.PI, 0]} position={[0, 0, 0]} scale={1}>
-      <primitive object={scene} />
+      <group ref={fitGroupRef}>
+        <primitive object={scene} />
+      </group>
     </group>
   );
 
