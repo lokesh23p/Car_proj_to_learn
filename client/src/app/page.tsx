@@ -919,10 +919,10 @@ export default function Home() {
           )}
 
           <section
-            className="crt-panel relative min-h-0 min-w-[480px] overflow-hidden border"
+            className="crt-panel relative flex min-h-0 min-w-[480px] flex-col overflow-hidden border"
             style={{
               borderColor: xrayMode ? "#00E5FF" : "transparent",
-              backgroundColor: surfaceTokens.base,
+              backgroundColor: surfaceTokens.raised,
               transition: "border-color 200ms ease",
             }}
           >

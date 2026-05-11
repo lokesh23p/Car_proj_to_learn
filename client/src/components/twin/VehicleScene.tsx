@@ -176,18 +176,18 @@ export function VehicleScene() {
   return (
     <HudVehicleRing>
       <Canvas
-        className="h-full w-full"
-        style={{ backgroundColor: surfaceTokens.base }}
+        className="h-full min-h-0 w-full min-w-0"
+        style={{ backgroundColor: surfaceTokens.raised }}
         shadows
         dpr={[1, 2]}
-        camera={{ position: [...INITIAL_CAMERA_POS], fov: 52 }}
+        camera={{ position: [...INITIAL_CAMERA_POS], fov: 50 }}
         gl={{
           antialias: true,
           preserveDrawingBuffer: false,
           alpha: false,
         }}
         onCreated={({ gl }) => {
-          gl.setClearColor(surfaceTokens.base, 1);
+          gl.setClearColor(surfaceTokens.raised, 1);
           gl.shadowMap.type = THREE.PCFSoftShadowMap;
         }}
       >
@@ -196,9 +196,9 @@ export function VehicleScene() {
       <XRayController />
       <ExplodedView />
 
-      <color attach="background" args={[surfaceTokens.base]} />
+      <color attach="background" args={[surfaceTokens.raised]} />
 
-      <hemisphereLight args={["#d7e7ff", surfaceTokens.base, isGhostMode ? 0.28 : 0.55]} />
+      <hemisphereLight args={["#d7e7ff", surfaceTokens.raised, isGhostMode ? 0.28 : 0.55]} />
       <ambientLight intensity={isGhostMode ? 0.22 : 0.5} />
       <directionalLight
         position={[5, 7, 6]}

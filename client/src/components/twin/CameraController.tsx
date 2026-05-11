@@ -14,8 +14,15 @@ import {
 } from "./idleAutoRotate";
 
 /** Initial overview camera pose — must match the Canvas `camera` prop. */
-export const INITIAL_CAMERA_POS: readonly [number, number, number] = [5.85, 3.25, 6.95];
+const INITIAL_LOOK_AT_VEC = new Vector3(0, 0.82, 0);
+/** Closer default framing so the vehicle reads larger on first open (overview still fits HUD). */
+const INITIAL_CAMERA_OFFSET = new Vector3(5.85, 3.25, 6.95).sub(INITIAL_LOOK_AT_VEC).multiplyScalar(0.64);
 export const INITIAL_LOOK_AT: readonly [number, number, number] = [0, 0.82, 0];
+export const INITIAL_CAMERA_POS: readonly [number, number, number] = [
+  INITIAL_LOOK_AT_VEC.x + INITIAL_CAMERA_OFFSET.x,
+  INITIAL_LOOK_AT_VEC.y + INITIAL_CAMERA_OFFSET.y,
+  INITIAL_LOOK_AT_VEC.z + INITIAL_CAMERA_OFFSET.z,
+];
 
 const _initCam  = new Vector3(...INITIAL_CAMERA_POS);
 const _initLook = new Vector3(...INITIAL_LOOK_AT);

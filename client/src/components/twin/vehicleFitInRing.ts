@@ -8,16 +8,15 @@ const _center = new THREE.Vector3();
  * Uniformly scales and centers `root` under `wrapper` without mutating `root`
  * (keeps `partRegistry` / explode local positions valid).
  *
- * Tuned for the circular twin viewport (~74% diameter) + default orbit camera.
- * Keep defaults conservative so front *and* rear extremities stay inside the circular clip.
+ * Tuned for the twin viewport + default orbit camera (full-bleed canvas; still safe for orbit).
  */
 export function fitVehicleInViewportRing(
   wrapper: THREE.Group,
   root: THREE.Object3D,
   options?: { maxAxis?: number; padding?: number },
 ): void {
-  const maxAxis = options?.maxAxis ?? 1.92;
-  const padding = options?.padding ?? 0.74;
+  const maxAxis = options?.maxAxis ?? 2.02;
+  const padding = options?.padding ?? 0.88;
 
   wrapper.scale.setScalar(1);
   wrapper.position.set(0, 0, 0);

@@ -57,14 +57,13 @@ function truncHud(s: string, max: number): string {
   return `${t.slice(0, Math.max(0, max - 1))}…`;
 }
 
-/** Sci-fi HUD ring: SVG chrome + circular clip region for the 3D canvas. */
+/** Sci-fi HUD ring: SVG chrome over full-bleed 3D canvas (no square letterboxing). */
 export function HudVehicleRing({ children }: { children: ReactNode }) {
   const uid = useId().replace(/:/g, "");
   const glowSoftId = `glow-soft-${uid}`;
 
   const connectionStatus = useSessionStore((s) => s.connectionStatus);
   const vin = useSessionStore((s) => s.vin);
-  const sessionId = useSessionStore((s) => s.sessionId);
   const vehicleProfileId = useSessionStore((s) => s.vehicleProfileId);
   const vehicleModel = useSessionStore((s) => s.vehicleModel);
   const isWorkflowActive = useSessionStore((s) => s.isWorkflowActive);
@@ -148,8 +147,6 @@ export function HudVehicleRing({ children }: { children: ReactNode }) {
     batteryDisplay,
   ]);
 
-  const sessionTail = sessionId.replace(/\W/g, "").slice(-4) || "---";
-
   const tickElements = useMemo(() => {
     const cx = 210;
     const cy = 210;
@@ -196,7 +193,18 @@ export function HudVehicleRing({ children }: { children: ReactNode }) {
   return (
     <div className="hud-ring-layout">
       <div className="hud-ring">
-        <svg className="hud-ring__svg" viewBox="0 0 420 420" xmlns="http://www.w3.org/2000/svg">
+        <div className="hud-ring__model">
+          <div className="hud-ring__model-inner hud-ring__model-inner--float">{children}</div>
+        </div>
+
+        <div className="hud-ring__chrome-scaffold">
+          <div className="hud-ring__chrome-fit">
+            <svg
+              className="hud-ring__svg"
+              viewBox="0 0 420 420"
+              preserveAspectRatio="xMidYMid meet"
+              xmlns="http://www.w3.org/2000/svg"
+            >
           <defs>
             <filter id={glowSoftId} x="-30%" y="-30%" width="160%" height="160%">
               <feGaussianBlur stdDeviation="2.5" result="b" />
@@ -280,7 +288,7 @@ export function HudVehicleRing({ children }: { children: ReactNode }) {
             cx="210"
             cy="210"
             r="147"
-            fill="rgba(0,5,18,0.96)"
+            fill="none"
             stroke="rgba(0,229,255,0.65)"
             strokeWidth="1.5"
           />
@@ -303,16 +311,6 @@ export function HudVehicleRing({ children }: { children: ReactNode }) {
           <line x1="352" y1="224" x2="372" y2="224" stroke="rgba(0,229,255,0.45)" strokeWidth="1" />
           <rect x="372" y="196" width="4" height="28" fill="rgba(0,229,255,0.30)" />
 
-          <text
-            x="338"
-            y="363"
-            fontFamily="var(--t8-font-mono, 'Share Tech Mono', monospace)"
-            fontSize="9"
-            fill="rgba(0,229,255,0.50)"
-          >
-            {sessionTail}
-          </text>
-
           <rect x="240" y="46" width="22" height="4" fill="rgba(0,229,255,0.35)" />
           <rect x="266" y="46" width="11" height="4" fill="rgba(0,229,255,0.60)" />
           <rect x="281" y="46" width="16" height="4" fill="rgba(0,229,255,0.20)" />
@@ -327,9 +325,9 @@ export function HudVehicleRing({ children }: { children: ReactNode }) {
               filter={`url(#${glowSoftId})`}
             />
           ) : null}
-        </svg>
+            </svg>
 
-        <div className="hud-ring__quick-actions" aria-label="Twin HUD actions">
+            <div className="hud-ring__quick-actions" aria-label="Twin HUD actions">
           <div className="hud-ring__control-column hud-ring__control-column--left" role="group" aria-label="Twin orbit and explode — left">
             <button
               type="button"
@@ -391,14 +389,10 @@ export function HudVehicleRing({ children }: { children: ReactNode }) {
             >
               LIVE
             </button>
-          </div>
-        </div>
+            </div>
+            </div>
 
-        <div className="hud-ring__model">
-          <div className="hud-ring__model-inner hud-ring__model-inner--float">{children}</div>
-        </div>
-
-        <div className="hud-ring__tags">
+            <div className="hud-ring__tags">
           <div
             className="hud-tag v"
             style={{ top: 4, left: "50%", transform: "translateX(-50%)" }}
@@ -450,8 +444,10 @@ export function HudVehicleRing({ children }: { children: ReactNode }) {
                 <b className="hud-tag__metric-value">{speedDisplay}</b>
               </div>
             )}
+            </div>
           </div>
         </div>
+      </div>
       </div>
     </div>
   );
