@@ -36,12 +36,88 @@ See `CLAUDE.md` for the full architecture and build phases, and
 
 ## Prerequisites
 
-| Tool | Minimum version | Notes |
-|------|----------------|-------|
+Before cloning the repo, make sure every tool below is installed and reachable
+from your terminal. Open a **new** PowerShell / Terminal window after each
+install so the updated PATH takes effect.
+
+### 1. Python 3.11+
+
+**Windows** — download and run the installer from https://www.python.org/downloads/  
+During install, tick **"Add Python to PATH"** on the first screen. Then verify:
+
+```powershell
+python --version    # expected: Python 3.11.x or higher
+```
+
+**macOS**
+```bash
+brew install python@3.11
+python3 --version
+```
+
+**Linux (Ubuntu/Debian)**
+```bash
+sudo apt update && sudo apt install python3.11 python3.11-venv python3-pip -y
+python3 --version
+```
+
+---
+
+### 2. Node.js 18+ and npm
+
+npm is **bundled with Node.js** — installing Node gives you both.  
+The recommended way on any OS is via the official installer or a version manager.
+
+**Windows** — download and run the LTS installer from https://nodejs.org/  
+The installer adds both `node` and `npm` to your PATH automatically.
+
+**macOS**
+```bash
+brew install node
+```
+
+**Linux (Ubuntu/Debian)**
+```bash
+curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+sudo apt install nodejs -y
+```
+
+After installing, open a **new terminal** and verify:
+
+```powershell
+node --version    # expected: v18.x or higher
+npm --version     # expected: 9.x or higher
+```
+
+> **Common issue:** If `npm` is not recognised after installing Node, close all
+> terminal windows completely and reopen — the PATH update only applies to new
+> shells.
+
+---
+
+### 3. Docker Desktop
+
+Required to run Ollama, Qdrant, PostgreSQL+AGE, and NATS locally.
+
+Download from https://www.docker.com/products/docker-desktop/ and follow the
+installer. Once installed, start Docker Desktop and wait for the whale icon in
+the system tray to turn solid (engine is running). Verify:
+
+```bash
+docker --version
+docker compose version
+```
+
+---
+
+### Prerequisites summary
+
+| Tool | Minimum version | Check command |
+|------|----------------|---------------|
 | Python | 3.11+ | `python --version` |
 | Node.js | 18+ | `node --version` |
-| npm | 9+ | bundled with Node |
-| Docker Desktop | latest | for Ollama, Qdrant, Postgres/AGE, NATS |
+| npm | 9+ | `npm --version` |
+| Docker Desktop | latest | `docker --version` |
 
 ---
 

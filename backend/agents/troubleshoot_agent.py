@@ -785,7 +785,8 @@ class TroubleshootAgent(AgentInterface):
         try:
             response = await self.llm.complete(
                 messages=[{"role": "user", "content": prompt}],
-                max_tokens=1200,
+                max_tokens=2000,
+                # max_tokens=1200,
                 temperature=0.1,
                 response_format={"type": "json_object"},
             )
